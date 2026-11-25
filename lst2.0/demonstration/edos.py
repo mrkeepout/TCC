@@ -126,6 +126,16 @@ def createClients() -> None:
             f"bash -c 'python3 /home/client_profiles.py "
             f"--profile {profile} --target {cfg.TARGET_VIP} "
             f"--port {cfg.TARGET_PORT} --seed {seed} --client-id {i} "
+<<<<<<< Updated upstream
+=======
+            # --duration 0 (fixed 2026-11-04): clients run until the teardown
+            # kills them. Before, each client counted EXPERIMENT_DURATION from
+            # its OWN start; clients are created one by one (~40s) before the
+            # capture/autoscaler/attack start, so they stopped in a staircase
+            # during the last ~40s of every run (benign load fading out, the
+            # autoscaler draining, false alarms at the end). The teardown copies
+            # each client's QoS log out before deleting the container.
+>>>>>>> Stashed changes
             f"--duration 0 --qos-csv /home/client_qos.csv "
             f"> /home/client.log 2>&1 &'")
 
