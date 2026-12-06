@@ -16,7 +16,7 @@
 
 # Brief: Post-processing of an EDoS run into the derived metrics that sustain the
 # "low-and-slow costs more per byte" argument. Reads only the CSVs/JSON a run
-# already produces (edos_cost.csv, run_manifest.json, qos_l*.csv, final_report.csv)
+# already produces in its run folder (edos_cost.csv, run_manifest.json, qos_l*.csv, final_report.csv)
 # -- pure analysis, no infrastructure -- and emits a report + edos_metrics.json.
 #
 #   NCO   Normalized Cost Overhead: how far the attack drove the bill above the
@@ -31,7 +31,9 @@
 # Every assumption is printed and stored, so the definitions are auditable and
 # easy to adjust for the paper.
 #
-# Usage: python3 edos_metrics.py [--flows-dir flows] [--out flows/edos_metrics.json]
+# Usage: python3 edos_metrics.py [--run-dir rodadas/<rodada>] [--out <rodada>/edos_metrics.json]
+#   Sem --run-dir, usa a rodada mais recente em rodadas/. Lê SÓ a pasta da rodada,
+#   para que arquivos de outras rodadas (ex.: qos_l*.csv) não entrem na conta.
 
 import argparse
 import csv
@@ -234,6 +236,23 @@ def load_pydash_qoe(flows_dir):
     return {'clients': clients, 'client_count': len(clients)}
 
 
+def check_client_count(manifest, qos_files, pydash_files):
+    """Compara os arquivos de QoS com a frota declarada no manifesto. Mais
+    arquivos que clientes indica sobra de outra rodada; menos indica cliente que
+    não gravou QoS."""
+    fleet = manifest.get('fleet_expanded')
+    if not isinstance(fleet, list):
+        return {'expected': None, 'message': None}
+    expected = sum(1 for p in fleet if p != 'pydash')
+    expected_pydash = len(fleet) - expected
+    problems = []
+    if qos_files != expected:
+        problems.append(f'{qos_files} arquivos qos_l*.csv para {expected} clientes HTTP')
+    if pydash_files != expected_pydash:
+        problems.append(f'{pydash_files} resumos do pyDash para {expected_pydash} clientes pyDash')
+    return {'expected': expected, 'message': '; '.join(problems) or None}
+
+
 # --- W_yoyo ---------------------------------------------------------------
 def w_yoyo(cost, cfg):
     if cfg['ATTACK_MODE'] != 'yoyo':
@@ -257,9 +276,18 @@ def rate(ok, req):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--flows-dir', default='flows')
+    ap.add_argument('--run-dir', '--flows-dir', dest='flows_dir', default=None,
+                    help='pasta da rodada (padrão: a mais recente em rodadas/)')
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
+    if args.flows_dir is None:
+        import edos_rodadas
+        latest = edos_rodadas.latest_run_dir()
+        if latest is None:
+            raise SystemExit("[metrics] Nenhuma rodada com edos_cost.csv em rodadas/; "
+                             "use --run-dir.")
+        args.flows_dir = str(latest)
+        print(f"[metrics] Usando a rodada mais recente: {latest}")
     out_path = args.out or os.path.join(args.flows_dir, 'edos_metrics.json')
 
     manifest = load_manifest(args.flows_dir)
@@ -280,10 +308,12 @@ def main():
     wy, wy_note = w_yoyo(cost, cfg)
     qos, yoyo = load_qos(args.flows_dir, cfg, cost['t0'])
     pydash_qoe = load_pydash_qoe(args.flows_dir)
+    qos_warning = check_client_count(manifest, qos['files'], pydash_qoe['client_count'])
 
     lat = sorted(qos['latencies_ok'])
     result = {
         'run': {
+            'dir': os.path.abspath(args.flows_dir),
             'git_sha': manifest.get('git_sha'),
             'seed': manifest.get('seed'),
             'attack_mode': cfg['ATTACK_MODE'],
@@ -304,6 +334,8 @@ def main():
         'W_yoyo_note': wy_note,
         'qos': {
             'files': qos['files'], 'requests': qos['requests'],
+            'expected_files': qos_warning['expected'],
+            'warning': qos_warning['message'],
             'success_rate': rate(qos['ok'], qos['requests']),
             'latency_ms': {
                 'mean': (sum(lat) / len(lat)) if lat else None,
@@ -339,6 +371,7 @@ def _fmt(x, nd=4):
 
 def _print_report(r):
     print("\n[LST2.0][EDoS] ===== Derived metrics =====")
+    print(f"  Pasta          : {r['run']['dir']}")
     print(f"  Run            : mode={r['run']['attack_mode']} "
           f"seed={r['run']['seed']} duration={r['run']['duration_s']}s")
     c = r['cost']
@@ -355,6 +388,8 @@ def _print_report(r):
     q = r['qos']
     print(f"  QoS (benign)   : {q['requests']} reqs from {q['files']} clients, "
           f"success={_fmt(q['success_rate'], 3)}")
+    if q.get('warning'):
+        print(f"    AVISO        : {q['warning']}")
     lm = q['latency_ms']
     print(f"    latency ms   : mean={_fmt(lm['mean'],1)} p50={_fmt(lm['p50'],1)} "
           f"p95={_fmt(lm['p95'],1)} p99={_fmt(lm['p99'],1)}")
