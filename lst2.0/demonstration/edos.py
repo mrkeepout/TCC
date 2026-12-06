@@ -22,16 +22,21 @@
 
 import json
 import signal
+import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from glob import glob
 from os import cpu_count, getcwd, path
+from pathlib import Path
+from urllib.parse import quote
 
 from host import Host
 from switch import Switch
 from controller import Controller
 from cicflowmeter import CICFlowMeter
+from pydash_runner import check_r2a_algorithm, stage_pydash_source
 
 import edos_config as cfg
 import edos_labeling
@@ -40,10 +45,19 @@ from edos_autoscaler import Autoscaler
 nodes = {}
 autoscaler = None
 RUN_START = time.time()
+PYDASH_CLIENTS = set()
 
 
 def printTerm(string: str) -> None:
     subprocess.run(f"echo \"{string}\"", shell=True)
+
+
+def archivePreviousPydashArtifacts() -> None:
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    for previous in Path("flows").glob("pydash_l*"):
+        if previous.is_dir():
+            previous.rename(
+                previous.with_name(f"archived_{previous.name}_{timestamp}"))
 
 
 # --- Topology building blocks --------------------------------------------
@@ -83,14 +97,23 @@ def createLoadBalancer() -> None:
     nodes['lb'] = Host('lb')
     nodes['lb'].instantiate(cfg.linuxclient)
     attachHost(nodes['lb'], cfg.lb_vip)
-    nodes['lb'].copyLocalToContainer('loadbalancer/lb.py', '/home/lb.py')
+    subprocess.run(
+        ["docker", "cp", "loadbalancer/lb.py", "lb:/home/lb.py"],
+        check=True, capture_output=True, text=True)
 
 
 def startLoadBalancer() -> None:
     printTerm("[EDoS]   iniciando o proxy round-robin no VIP")
-    nodes['lb'].run(
-        f"bash -c 'python3 /home/lb.py {cfg.lb_vip} {cfg.TARGET_PORT} "
-        f"/home/backends.txt > /home/lb.log 2>&1 &'")
+    args = [
+        "python3", "/home/lb.py", cfg.lb_vip, str(cfg.TARGET_PORT),
+        "/home/backends.txt",
+    ]
+    command = shlex.join(args) + " > /home/lb.log 2>&1 &"
+    result = nodes['lb'].run("bash -c " + shlex.quote(command))
+    if result.returncode:
+        raise RuntimeError(
+            "Não foi possível iniciar o load balancer: "
+            + result.stderr.decode("utf-8", "replace"))
 
 
 def expandFleet() -> list:
@@ -102,8 +125,98 @@ def expandFleet() -> list:
         return ['browsing'] * cfg.NUM_CLIENTS
     profiles = []
     for entry in fleet:
-        profiles.extend([entry['profile']] * int(entry.get('count', 1)))
+        profile = entry['profile']
+        if profile == 'pydash' and not getattr(cfg, 'PYDASH_ENABLED', False):
+            continue
+        profiles.extend([profile] * int(entry.get('count', 1)))
     return profiles
+
+
+def preparePydash() -> None:
+    if not getattr(cfg, 'PYDASH_ENABLED', False):
+        return
+    if cfg.TARGET_PORT != 80:
+        raise ValueError(
+            "The local pyDash ConnectionHandler uses HTTP port 80; "
+            "set TARGET_PORT=80 for the pyDash profile")
+    if not cfg.PYDASH_SOURCE_DIR or not cfg.PYDASH_MEDIA_DIR:
+        raise ValueError(
+            "PYDASH_ENABLED=True requires PYDASH_SOURCE_DIR and PYDASH_MEDIA_DIR "
+            "(export them as environment variables or set them in the GUI)")
+    source = Path(cfg.PYDASH_SOURCE_DIR).expanduser().resolve()
+    media = Path(cfg.PYDASH_MEDIA_DIR).expanduser().resolve()
+    mpd = Path(cfg.PYDASH_MPD_FILE)
+    if not (source / "main.py").is_file() or not (source / "dash_client.json").is_file():
+        raise FileNotFoundError(
+            f"PYDASH_SOURCE_DIR must contain main.py and dash_client.json: {source}")
+    if not media.is_dir():
+        raise FileNotFoundError(
+            f"Set PYDASH_MEDIA_DIR to a local DASH asset directory: {media}")
+    if mpd.is_absolute() or ".." in mpd.parts or not (media / mpd).is_file():
+        raise FileNotFoundError(
+            f"PYDASH_MPD_FILE must name an MPD file inside {media}: {mpd}")
+    media_url_path = Path(cfg.PYDASH_MEDIA_URL_PATH)
+    if media_url_path.is_absolute() or ".." in media_url_path.parts:
+        raise ValueError("PYDASH_MEDIA_URL_PATH must be a relative URL path")
+    # Fail before building the topology, not when the first client starts.
+    check_r2a_algorithm(
+        source, getattr(cfg, 'PYDASH_R2A_ALGORITHM', 'R2A_AverageThroughput'))
+
+    check = subprocess.run(
+        ["docker", "image", "inspect", cfg.pydashclient],
+        capture_output=True, text=True)
+    if check.returncode == 0:
+        return
+    if not getattr(cfg, 'PYDASH_BUILD_IMAGE', False):
+        raise RuntimeError(
+            f"Docker image {cfg.pydashclient} is missing; build "
+            "lst2.0/docker/pydash_client or enable PYDASH_BUILD_IMAGE")
+    context = Path(__file__).resolve().parent.parent / "docker" / "pydash_client"
+    printTerm(f"[EDoS] Construindo a imagem do pyDash {cfg.pydashclient}")
+    subprocess.run(
+        ["docker", "build", "--tag", cfg.pydashclient, str(context)],
+        check=True)
+
+
+def createPydashClient(node: Host, client_id: int) -> None:
+    source = Path(cfg.PYDASH_SOURCE_DIR).expanduser().resolve()
+    media_url_path = cfg.PYDASH_MEDIA_URL_PATH.strip("/")
+    mpd_path = quote(Path(cfg.PYDASH_MPD_FILE).as_posix(), safe="/")
+    mpd_url = f"http://{cfg.TARGET_VIP}/{media_url_path}/{mpd_path}"
+
+    with tempfile.TemporaryDirectory(prefix="lst-pydash-") as staging:
+        staged = Path(staging) / "pydash"
+        stage_pydash_source(
+            source, staged, mpd_url=mpd_url,
+            r2a_algorithm=getattr(
+                cfg, 'PYDASH_R2A_ALGORITHM', 'R2A_AverageThroughput'),
+            traffic_shaping=getattr(cfg, 'PYDASH_TRAFFIC_SHAPING', False))
+        subprocess.run(
+            ["docker", "cp", str(staged) + "/.", f"{node.getNodeName()}:/home/pydash"],
+            check=True, capture_output=True, text=True)
+
+    subprocess.run(
+        ["docker", "cp", "pydash_runner.py",
+         f"{node.getNodeName()}:/home/pydash_runner.py"],
+        check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["docker", "exec", node.getNodeName(), "mkdir", "-p",
+         "/home/pydash/results"],
+        check=True, capture_output=True, text=True)
+
+    command = shlex.join([
+        "python3", "/home/pydash_runner.py",
+        "--source", "/home/pydash",
+        "--log", "/home/pydash.log",
+        "--events", "/home/pydash_events.csv",
+        "--summary", "/home/pydash_qoe.json",
+    ]) + " > /home/pydash_runner.log 2>&1 &"
+    result = node.run("bash -c " + shlex.quote(command))
+    if result.returncode:
+        raise RuntimeError(
+            f"Could not start pyDash client {node.getNodeName()}: "
+            + result.stderr.decode("utf-8", "replace"))
+    PYDASH_CLIENTS.add(node.getNodeName())
 
 
 def createClients() -> None:
@@ -119,15 +232,20 @@ def createClients() -> None:
         name = f"l{i}"
         printTerm(f"[EDoS] Criando o cliente legítimo {name} (perfil {profile})")
         nodes[name] = Host(name)
-        nodes[name].instantiate(cfg.linuxclient)
+        image = cfg.pydashclient if profile == 'pydash' else cfg.linuxclient
+        nodes[name].instantiate(image)
         attachHost(nodes[name], cfg.client_ip(i))
-        nodes[name].copyLocalToContainer('client_profiles.py', '/home/client_profiles.py')
-        nodes[name].run(
-            f"bash -c 'python3 /home/client_profiles.py "
-            f"--profile {profile} --target {cfg.TARGET_VIP} "
-            f"--port {cfg.TARGET_PORT} --seed {seed} --client-id {i} "
-            f"--duration 0 --qos-csv /home/client_qos.csv "
-            f"> /home/client.log 2>&1 &'")
+        if profile == 'pydash':
+            createPydashClient(nodes[name], i)
+        else:
+            nodes[name].copyLocalToContainer(
+                'client_profiles.py', '/home/client_profiles.py')
+            nodes[name].run(
+                f"bash -c 'python3 /home/client_profiles.py "
+                f"--profile {profile} --target {cfg.TARGET_VIP} "
+                f"--port {cfg.TARGET_PORT} --seed {seed} --client-id {i} "
+                f"--duration 0 --qos-csv /home/client_qos.csv "
+                f"> /home/client.log 2>&1 &'")
 
 
 def createAttackers() -> None:
@@ -173,6 +291,22 @@ def healthCheck() -> None:
         f"(topology/load balancer/replica did not come up)")
 
 
+def checkPydashMedia() -> None:
+    if not getattr(cfg, 'PYDASH_ENABLED', False):
+        return
+    media_url_path = cfg.PYDASH_MEDIA_URL_PATH.strip("/")
+    mpd_path = quote(Path(cfg.PYDASH_MPD_FILE).as_posix(), safe="/")
+    url = (f"http://{cfg.TARGET_VIP}:{cfg.TARGET_PORT}/"
+           f"{media_url_path}/{mpd_path}")
+    result = subprocess.run(
+        ["docker", "exec", "lb", "wget", "-q", "-T", "8", "-O", "/dev/null", url],
+        capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"pyDash MPD is not reachable through the VIP ({url}): "
+            f"{result.stderr.strip()}")
+
+
 def writeManifest() -> None:
     # A dataset must be regenerable: record exactly what produced this run (git
     # SHA, seed, effective config, fleet, timing) so a later split-by-run can be
@@ -215,12 +349,58 @@ def writeManifest() -> None:
 
 
 # --- Teardown / reporting -------------------------------------------------
+def stopPydashClient(name: str, timeout: float = 15.0) -> None:
+    # The runner writes pydash_qoe.json only when the player stops. If the run
+    # ends before the video does, ask it to stop (SIGTERM) so it still writes
+    # a partial summary, and wait for that file before copying it out.
+    subprocess.run(
+        ["docker", "exec", name, "pkill", "-TERM", "-f", "/home/pydash_runner.py"],
+        capture_output=True, text=True)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        done = subprocess.run(
+            ["docker", "exec", name, "test", "-f", "/home/pydash_qoe.json"],
+            capture_output=True)
+        if done.returncode == 0:
+            return
+        time.sleep(0.5)
+    printTerm(f"[EDoS] AVISO: o pyDash em {name} não gravou o resumo de QoE "
+              f"em {timeout:.0f}s")
+
+
 def collectClientQoS():
     # Pull each benign client's per-request QoS log OUT of its container before
     # the container is destroyed -- otherwise the data (latency/success of the
     # legitimate user, i.e. the attack's collateral damage) dies with it.
     for name, node in nodes.items():
         if not name.startswith('l'):
+            continue
+        if name in PYDASH_CLIENTS:
+            stopPydashClient(name)
+            destination = Path('flows') / f'pydash_{name}'
+            destination.mkdir(parents=True, exist_ok=True)
+            for remote_name in (
+                "pydash.log", "pydash_runner.log",
+                "pydash_events.csv", "pydash_qoe.json",
+            ):
+                result = subprocess.run(
+                    ["docker", "cp", f"{name}:/home/{remote_name}",
+                     str(destination / remote_name)],
+                    capture_output=True, text=True)
+                if result.returncode:
+                    printTerm(
+                        f"[EDoS] AVISO: {remote_name} não veio de {name}: "
+                        f"{result.stderr.strip()}")
+            results_dir = destination / "results"
+            results_dir.mkdir(exist_ok=True)
+            result = subprocess.run(
+                ["docker", "cp", f"{name}:/home/pydash/results/.",
+                 str(results_dir)],
+                capture_output=True, text=True)
+            if result.returncode:
+                printTerm(
+                    f"[EDoS] AVISO: gráficos do pyDash indisponíveis para "
+                    f"{name}: {result.stderr.strip()}")
             continue
         try:
             node.copyContainerToLocal('/home/client_qos.csv',
@@ -331,6 +511,8 @@ try:
     printTerm("LST 2.0 EDoS testbed  Copyright (C) 2022\n\n"
               "\tThis program comes with ABSOLUTELY NO WARRANTY.\n\n")
     subprocess.run("mkdir flows 2>/dev/null", shell=True)
+    archivePreviousPydashArtifacts()
+    preparePydash()
 
     createBridge('br0')
     createController('c1', 'br0')
@@ -344,6 +526,7 @@ try:
     # Pre-flight: don't measure anything until the service actually serves, and
     # record how this run was produced (seed, config, git SHA) for reproducibility.
     healthCheck()
+    checkPydashMedia()
     writeManifest()
 
     createClients()

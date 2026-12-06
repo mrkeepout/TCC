@@ -207,6 +207,33 @@ def load_qos(flows_dir, cfg, t0):
     return agg, yoyo
 
 
+def load_pydash_qoe(flows_dir):
+    clients = []
+    for path in sorted(glob.glob(os.path.join(flows_dir, 'pydash_l*',
+                                               'pydash_qoe.json'))):
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        client_name = os.path.basename(os.path.dirname(path))
+        if client_name.startswith('pydash_'):
+            client_name = client_name[len('pydash_'):]
+        clients.append({
+            'client': client_name,
+            'return_code': data.get('return_code'),
+            # False: the run ended before the video did (partial summary).
+            'completed': data.get('completed'),
+            'last_execution_time_seconds': data.get('last_execution_time_seconds'),
+            'segments_downloaded': data.get('segments_downloaded'),
+            'pauses_number': data.get('pauses_number'),
+            'average_pause_seconds': data.get('average_pause_seconds'),
+            'total_pause_seconds': data.get('total_pause_seconds'),
+            'average_quality_index': data.get('average_quality_index'),
+            'buffer_samples': data.get('buffer_samples', 0),
+            'minimum_buffer_segments': data.get('minimum_buffer_segments'),
+            'mean_throughput_bps': data.get('mean_throughput_bps'),
+        })
+    return {'clients': clients, 'client_count': len(clients)}
+
+
 # --- W_yoyo ---------------------------------------------------------------
 def w_yoyo(cost, cfg):
     if cfg['ATTACK_MODE'] != 'yoyo':
@@ -252,6 +279,7 @@ def main():
 
     wy, wy_note = w_yoyo(cost, cfg)
     qos, yoyo = load_qos(args.flows_dir, cfg, cost['t0'])
+    pydash_qoe = load_pydash_qoe(args.flows_dir)
 
     lat = sorted(qos['latencies_ok'])
     result = {
@@ -288,6 +316,7 @@ def main():
             'success_rate_attack_on': rate(qos['on']['ok'], qos['on']['req']) if yoyo else None,
             'success_rate_attack_off': rate(qos['off']['ok'], qos['off']['req']) if yoyo else None,
         },
+        'pydash_qoe': pydash_qoe,
         'assumptions': {
             'baseline': 'MIN_REPLICAS * p_vm_per_sec * duration (compute floor, no scaling)',
             'EAF': 'extra_cost / attacker_bytes; ' + abytes_note,
@@ -334,6 +363,15 @@ def _print_report(r):
               f"/ {_fmt(q['success_rate_attack_off'],3)} (attack pulse)")
     for prof, v in q['by_profile'].items():
         print(f"    {prof:<12}: {v['requests']} reqs, success={_fmt(v['success_rate'],3)}")
+    pydash = r['pydash_qoe']
+    for client in pydash['clients']:
+        playback = ('complete' if client['completed']
+                    else f"partial ({_fmt(client['last_execution_time_seconds'], 0)}s)")
+        print(f"  pyDash {client['client']}: playback={playback}, "
+              f"pauses={client['pauses_number']}, "
+              f"avg_pause={_fmt(client['average_pause_seconds'], 2)}s, "
+              f"total_pause={_fmt(client['total_pause_seconds'], 1)}s, "
+              f"mean_throughput={_fmt(client['mean_throughput_bps'], 0)}bps")
 
 
 if __name__ == '__main__':

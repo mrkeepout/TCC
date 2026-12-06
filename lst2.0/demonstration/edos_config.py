@@ -18,10 +18,13 @@
 # experiment topology. All tunables live here so the experiment can be reshaped
 # without touching the orchestration logic.
 
+import os
+
 # --- Docker images (reuse the pre-built LST 2.0 images, no new build needed) ---
 repository = 'alexandremitsurukaihara/lst2.0'
 webserver = repository + ':web'          # scalable backend (Apache on :80)
 linuxclient = repository + ':linuxclient'  # load balancer, attackers and clients
+pydashclient = repository + ':pydashclient'
 
 # --- Network layout: everything lives on a single /24 behind br0 ---
 subnet = '192.168.100.'
@@ -63,14 +66,46 @@ SEED = 1337
 # createClients() expands this into individual client containers on .51..59 and
 # launches client_profiles.py with the chosen profile. Grow the list without
 # touching the orchestration code. Profiles: browsing | mailing | printing
-# | mixed (the LST 2.0 behaviours reimplemented over HTTP in client_profiles.py).
+# | mixed (HTTP in client_profiles.py) | pydash (local DASH player).
 # 'mixed' is a single client that intercalates all three activities, like a real
 # user who browses, checks mail and prints in the same working session.
 FLEET = [
     {'profile': 'mixed',    'count': 2},   # usuário real: as 3 atividades juntas
     {'profile': 'browsing', 'count': 1},   # SURGE: human-like page views
     {'profile': 'mailing',  'count': 1},    # inbox fetch bursts + send w/ attachment
+    # pyDash (streaming DASH adaptativo) is OFF by default. To enable it, add
+    #     {'profile': 'pydash', 'count': 1},
+    # to this list, set PYDASH_ENABLED = True and export PYDASH_SOURCE_DIR and
+    # PYDASH_MEDIA_DIR (see below). With PYDASH_ENABLED = False any 'pydash'
+    # entry is skipped by expandFleet().
 ]
+
+# pyDash is DISABLED by default. When enabled it requires a local pyDash
+# checkout (PYDASH_SOURCE_DIR, with main.py and dash_client.json) and a local
+# DASH asset directory (PYDASH_MEDIA_DIR: manifest plus referenced segments).
+# The media directory is mounted read-only into each web replica, so replicas
+# share one host-side copy. Both paths come from environment variables so no
+# machine-specific path lives in the repository, e.g.
+#     export PYDASH_SOURCE_DIR=/caminho/para/pydash
+#     export PYDASH_MEDIA_DIR=/caminho/para/conteudo-dash
+PYDASH_ENABLED = False
+PYDASH_SOURCE_DIR = os.environ.get('PYDASH_SOURCE_DIR', '')
+PYDASH_MEDIA_DIR = os.environ.get('PYDASH_MEDIA_DIR', '')
+PYDASH_MPD_FILE = 'BigBuckBunny_1s_simple_2014_05_09.mpd'
+PYDASH_MEDIA_URL_PATH = 'dash/1sec'
+PYDASH_BUILD_IMAGE = True
+# ABR (R2A) algorithm the player uses, by pyDash class name: R2A_AverageThroughput
+# (adapts quality to the measured throughput) | R2AFixed (always the top
+# quality) | R2ARandom. Any R2A class added to the checkout's r2a/ also works.
+PYDASH_R2A_ALGORITHM = 'R2A_AverageThroughput'
+# pyDash ships its own network emulation: it sleeps after each download, cycling
+# every 5 s through bandwidths taken from the MPD (top, middle and lowest
+# bitrate). With it on, stalls come from that synthetic profile and not from the
+# attack, so it is OFF by default and the testbed network is the only limit.
+PYDASH_TRAFFIC_SHAPING = False
+# The Big Buck Bunny MPD above lasts ~9 min 55 s. pyDash only writes its own QoE
+# summary when the video ends, so set EXPERIMENT_DURATION >= ~660 s to watch it
+# to the end; a shorter run still yields a partial summary (completed=false).
 
 # Fallback: if FLEET is empty, fall back to NUM_CLIENTS homogeneous 'browsing'
 # clients so the old behaviour (a plain client count) still works.
