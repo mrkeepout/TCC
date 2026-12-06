@@ -318,7 +318,7 @@
                             </h2>
 
                             <!-- Live readouts + countdown (experimento). Conexões/réplicas vêm do
-                                 último tick do autoscaler; o cronômetro é ancorado no log "Running for Ns"
+                                 último tick do autoscaler; o cronômetro é ancorado no log "Experimento rodando por Ns"
                                  do edos.py (quando o relógio real da duração começa). -->
                             <div v-if="runKind!=='benchmark' && (isRunning || hasLive)" class="grid grid-cols-3 gap-2 mb-3">
                                 <div class="rounded-lg bg-cloud-50 border border-cloud-200 px-3 py-2">
@@ -637,10 +637,10 @@
                 stopCountdown();
             };
 
-            // --- Countdown: anchored on edos.py's "Running for Ns" log line, which
+            // --- Countdown: anchored on edos.py's "Experimento rodando por Ns" log line, which
             // is printed exactly when the experiment's real duration clock (signal.alarm)
             // starts -- so the timer reflects actual time left, not time since the click.
-            // Unlimited runs (EXPERIMENT_DURATION=0) print "Running. Press CTRL+C..." and
+            // Unlimited runs (EXPERIMENT_DURATION=0) print "Experimento rodando sem tempo definido..." and
             // we count elapsed up instead.
             const countdown = reactive({ active: false, unlimited: false, total: 0, remaining: 0, elapsed: 0, startedAt: 0 });
             let countdownTimer = null;
@@ -675,8 +675,9 @@
                 countdown.active = false;
             };
             const parseLogLine = (line) => {
-                // Autoscaler tick: billed=N (wW/aA/dD) conns=C new/s=R cost=X
-                let m = line.match(/billed=(\d+) \(w(\d+)\/a(\d+)\/d(\d+)\) conns=(\d+) new\/s=([\d.]+) cost=([\d.]+)/);
+                // Autoscaler tick (edos_autoscaler.py):
+                // Réplicas pagas: N (A atendendo, W aquecendo, D saindo) | conexões abertas: C | novas conexões/s: R | custo até agora: X
+                let m = line.match(/Réplicas pagas: (\d+) \((\d+) atendendo, (\d+) aquecendo, (\d+) saindo\) \| conexões abertas: (\d+) \| novas conexões\/s: ([\d.]+) \| custo até agora: ([\d.]+)/);
                 if (m) {
                     // Wall-clock seconds since the first tick -> a literal "conexões ao longo do tempo".
                     if (live.t0 == null) live.t0 = Date.now();
@@ -827,9 +828,9 @@
                     if (d.line) {
                         logs.value.push(d.line);
                         // Arm the countdown the moment edos.py starts its real duration clock.
-                        const mDur = d.line.match(/Running for (\d+)s/);
+                        const mDur = d.line.match(/Experimento rodando por (\d+)s/);
                         if (mDur) startCountdown(+mDur[1], false);
-                        else if (/Running\. Press CTRL\+C to finish/.test(d.line)) startCountdown(0, true);
+                        else if (/Experimento rodando sem tempo definido/.test(d.line)) startCountdown(0, true);
                         if (parseLogLine(d.line)) nextTick(renderLive);
                         nextTick(scrollLog);
                     }
