@@ -48,26 +48,26 @@ def printTerm(string: str) -> None:
 
 # --- Topology building blocks --------------------------------------------
 def createBridge(name: str) -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Switch {name}")
+    printTerm(f"[EDoS] Criando o switch {name}")
     nodes[name] = Switch(name, getcwd() + '/flows/' + name, '/home/pcap')
     nodes[name].run('mkdir /home/pcap > /dev/null 2>&1')
     nodes[name].instantiate()
-    printTerm("[LST2.0][EDoS] ... Instantiating container")
+    printTerm("[EDoS]   subindo o container")
     nodes[name].setIp(cfg.br_ip, cfg.mask)
-    printTerm(f"[LST2.0][EDoS] ... Setting IP {cfg.br_ip}")
+    printTerm(f"[EDoS]   IP {cfg.br_ip}")
     nodes[name].connectToInternet(cfg.gateway, cfg.mask)
-    printTerm("[LST2.0][EDoS] ... Connecting to Internet through Host")
+    printTerm("[EDoS]   ligando à internet pelo host")
 
 
 def createController(name: str, bridgeName: str) -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Controller {name}")
+    printTerm(f"[EDoS] Criando o controlador {name}")
     nodes[name] = Controller(name)
     nodes[name].instantiate()
     nodes[name].connect(nodes[bridgeName])
     nodes[name].setIp(cfg.controller_ip, cfg.mask, nodes[bridgeName])
     nodes[name].initController(cfg.controller_ip, cfg.controller_port)
     nodes[bridgeName].setController(cfg.controller_ip, cfg.controller_port)
-    printTerm(f"[LST2.0][EDoS] ... Ryu controller up at "
+    printTerm(f"[EDoS]   controlador Ryu no ar em "
               f"{cfg.controller_ip}:{cfg.controller_port}")
 
 
@@ -79,7 +79,7 @@ def attachHost(node: Host, ip: str) -> None:
 
 
 def createLoadBalancer() -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Load Balancer lb ({cfg.lb_vip})")
+    printTerm(f"[EDoS] Criando o balanceador de carga lb ({cfg.lb_vip})")
     nodes['lb'] = Host('lb')
     nodes['lb'].instantiate(cfg.linuxclient)
     attachHost(nodes['lb'], cfg.lb_vip)
@@ -87,7 +87,7 @@ def createLoadBalancer() -> None:
 
 
 def startLoadBalancer() -> None:
-    printTerm("[LST2.0][EDoS] ... Starting round-robin proxy on VIP")
+    printTerm("[EDoS]   iniciando o proxy round-robin no VIP")
     nodes['lb'].run(
         f"bash -c 'python3 /home/lb.py {cfg.lb_vip} {cfg.TARGET_PORT} "
         f"/home/backends.txt > /home/lb.log 2>&1 &'")
@@ -117,7 +117,7 @@ def createClients() -> None:
     # line-buffered, so nothing recorded before teardown is lost.
     for i, profile in enumerate(profiles, start=1):
         name = f"l{i}"
-        printTerm(f"[LST2.0][EDoS] Creating benign client {name} (profile={profile})")
+        printTerm(f"[EDoS] Criando o cliente legítimo {name} (perfil {profile})")
         nodes[name] = Host(name)
         nodes[name].instantiate(cfg.linuxclient)
         attachHost(nodes[name], cfg.client_ip(i))
@@ -133,7 +133,7 @@ def createClients() -> None:
 def createAttackers() -> None:
     for i in range(1, cfg.NUM_ATTACKERS + 1):
         name = f"a{i}"
-        printTerm(f"[LST2.0][EDoS] Creating attacker {name} (mode={cfg.ATTACK_MODE})")
+        printTerm(f"[EDoS] Criando o atacante {name} (modo {cfg.ATTACK_MODE})")
         nodes[name] = Host(name)
         nodes[name].instantiate(cfg.linuxclient)
         attachHost(nodes[name], cfg.attacker_ip(i))
@@ -160,12 +160,12 @@ def healthCheck() -> None:
     retries = getattr(cfg, 'HEALTHCHECK_RETRIES', 12)
     interval = getattr(cfg, 'HEALTHCHECK_INTERVAL', 3)
     url = f"http://{cfg.TARGET_VIP}:{cfg.TARGET_PORT}/"
-    printTerm(f"[LST2.0][EDoS] Health check: waiting for {url} to serve...")
+    printTerm(f"[EDoS] Esperando o serviço responder em {url}...")
     for attempt in range(1, retries + 1):
         r = subprocess.run(f"docker exec lb wget -q -T 4 -O - {url}",
                            shell=True, capture_output=True)
         if r.returncode == 0:
-            printTerm(f"[LST2.0][EDoS] ... VIP healthy on attempt {attempt}")
+            printTerm(f"[EDoS]   serviço respondendo (tentativa {attempt})")
             return
         time.sleep(interval)
     raise Exception(
@@ -208,8 +208,9 @@ def writeManifest() -> None:
     }
     with open(cfg.RUN_MANIFEST, 'w') as f:
         json.dump(manifest, f, indent=2)
-    printTerm(f"[LST2.0][EDoS] Run manifest -> {cfg.RUN_MANIFEST} "
-              f"(git {(sha or 'unknown')[:8]}{' +dirty' if dirty else ''}, "
+    printTerm(f"[EDoS] Configuração da rodada salva em {cfg.RUN_MANIFEST} "
+              f"(git {(sha or 'desconhecido')[:8]}"
+              f"{' com alterações não commitadas' if dirty else ''}, "
               f"seed {getattr(cfg, 'SEED', 0)})")
 
 
@@ -230,7 +231,7 @@ def collectClientQoS():
 
 def unmakeChanges():
     collectClientQoS()
-    printTerm("[LST2.0][EDoS] Deleting containers")
+    printTerm("[EDoS] Apagando os containers")
     if autoscaler is not None:
         autoscaler.delete_replicas()
     for _, node in nodes.items():
@@ -241,7 +242,7 @@ def convertPcap():
     # flows/br0 keeps the pcaps of every previous run; only convert the ones
     # tshark wrote during this run.
     pcaps = [p for p in glob('flows/br0/*.pcap') if path.getmtime(p) >= RUN_START]
-    printTerm(f"[LST2.0][EDoS] Converting {len(pcaps)} pcap files with CICFlowMeter")
+    printTerm(f"[EDoS] Convertendo {len(pcaps)} arquivos pcap em fluxos com o CICFlowMeter")
     if len(pcaps) == 0:
         return
     hostPath = getcwd() + '/flows'
@@ -276,11 +277,11 @@ def convertPcap():
         f.write(canonical_header + '\n' + '\n'.join(all_rows) + '\n')
     checkCaptureCoverage(canonical_header, all_rows)
     printTerm(
-        f"[LST2.0][EDoS] Dataset: {totals['kept']} flows kept "
-        f"(attack={totals['attack']} benign={totals['benign']} "
-        f"unknown={totals['unknown']}), "
-        f"{totals['dropped_internal']} internal-hop flows dropped (dedup), "
-        f"{totals['malformed']} malformed")
+        f"[EDoS] Dataset: {totals['kept']} fluxos mantidos "
+        f"({totals['attack']} de ataque, {totals['benign']} legítimos, "
+        f"{totals['unknown']} sem rótulo); "
+        f"{totals['dropped_internal']} duplicados entre saltos internos descartados; "
+        f"{totals['malformed']} malformados")
 
 
 def checkCaptureCoverage(header, rows, min_fraction=0.95):
@@ -300,20 +301,20 @@ def checkCaptureCoverage(header, rows, min_fraction=0.95):
                 pass
         span = (max(ts) - min(ts)).total_seconds() if ts else 0
     except ValueError:
-        printTerm("[LST2.0][EDoS] WARNING: could not check capture coverage")
+        printTerm("[EDoS] AVISO: não deu para conferir se a captura cobriu a rodada inteira")
         return
     if duration > 0 and span < min_fraction * duration:
-        printTerm(f"[LST2.0][EDoS] WARNING: CAPTURE TRUNCATED -- flows span only "
-                  f"{span:.0f}s of a {duration}s run. Do NOT use this run.")
+        printTerm(f"[EDoS] AVISO: CAPTURA INCOMPLETA. Os fluxos cobrem só "
+                  f"{span:.0f}s de uma rodada de {duration}s. NÃO use esta rodada.")
     else:
-        printTerm(f"[LST2.0][EDoS] Capture coverage OK: flows span {span:.0f}s")
+        printTerm(f"[EDoS] Captura completa: os fluxos cobrem {span:.0f}s")
 
 
 def signal_handler(sig, frame):
     # Ignore repeated stop requests so a second CTRL+C/click doesn't start a second teardown
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
         signal.signal(s, signal.SIG_IGN)
-    print('\n[LST2.0][EDoS] CTRL+C received, tearing down...')
+    print('\n[EDoS] Encerrando o experimento e desmontando a topologia...')
     if autoscaler is not None:
         autoscaler.stop()
         print(autoscaler.summary())
@@ -358,8 +359,9 @@ except Exception as ex:
 
 _duration = getattr(cfg, 'EXPERIMENT_DURATION', 0)
 if _duration > 0:
-    printTerm(f'[LST2.0][EDoS] Running for {_duration}s. Press CTRL+C to stop early.')
+    # The GUI's countdown (templates/index.html) is armed by these two lines.
+    printTerm(f'[EDoS] Experimento rodando por {_duration}s. CTRL+C para parar antes.')
     signal.alarm(_duration)
 else:
-    printTerm('[LST2.0][EDoS] Running. Press CTRL+C to finish the experiment.')
+    printTerm('[EDoS] Experimento rodando sem tempo definido. CTRL+C para encerrar.')
 signal.pause()
