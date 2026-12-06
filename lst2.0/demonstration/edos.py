@@ -22,52 +22,91 @@
 
 import json
 import signal
+import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from glob import glob
-from os import cpu_count, getcwd, path
+from os import cpu_count
+from pathlib import Path
+from urllib.parse import quote
 
 from host import Host
 from switch import Switch
 from controller import Controller
 from cicflowmeter import CICFlowMeter
+from pydash_runner import check_r2a_algorithm, stage_pydash_source
 
 import edos_config as cfg
 import edos_labeling
+import edos_rodadas
 from edos_autoscaler import Autoscaler
 
 nodes = {}
 autoscaler = None
 RUN_START = time.time()
+PYDASH_CLIENTS = set()
+# Pasta desta rodada (RESULTS_DIR/<nome>_<AAAAMMDD_HHMMSS>); definida em setupRunDir().
+RUN_DIR = None
+RUN_LOG = None
 
 
 def printTerm(string: str) -> None:
-    subprocess.run(f"echo \"{string}\"", shell=True)
+    print(string, flush=True)
+    if RUN_LOG is not None:
+        try:
+            with open(RUN_LOG, 'a', encoding='utf-8') as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {string}\n")
+        except OSError:
+            pass
+
+
+def setupRunDir() -> None:
+    # Cada rodada tem a sua pasta: nada de uma rodada anterior (qos_l*.csv,
+    # pcaps, pyDash) entra nas métricas desta. A GUI já cria a pasta e passa
+    # RUN_DIR; rodando o edos.py direto, ela é criada aqui.
+    global RUN_DIR, RUN_LOG
+    if getattr(cfg, 'RUN_DIR', ''):
+        RUN_DIR = Path(cfg.RUN_DIR).expanduser().resolve()
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+    else:
+        values = {k: getattr(cfg, k) for k in (
+            'EXPERIMENT_NAME', 'RESULTS_DIR', 'ATTACK_MODE', 'SLOW_TEST',
+            'NUM_ATTACKERS', 'SEED') if hasattr(cfg, k)}
+        RUN_DIR = edos_rodadas.new_run_dir(values, RUN_START).resolve()
+    (RUN_DIR / 'pcap').mkdir(exist_ok=True)
+    (RUN_DIR / 'logs').mkdir(exist_ok=True)
+    cfg.RUN_DIR = str(RUN_DIR)
+    cfg.COST_CSV = str(RUN_DIR / 'edos_cost.csv')
+    cfg.RUN_MANIFEST = str(RUN_DIR / 'run_manifest.json')
+    RUN_LOG = RUN_DIR / 'logs' / 'edos.log'
+    printTerm(f"[EDoS] Pasta da rodada: {RUN_DIR}")
 
 
 # --- Topology building blocks --------------------------------------------
 def createBridge(name: str) -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Switch {name}")
-    nodes[name] = Switch(name, getcwd() + '/flows/' + name, '/home/pcap')
+    printTerm(f"[EDoS] Criando o switch {name}")
+    # As capturas vão direto para a pasta da rodada.
+    nodes[name] = Switch(name, str(RUN_DIR / 'pcap'), '/home/pcap')
     nodes[name].run('mkdir /home/pcap > /dev/null 2>&1')
     nodes[name].instantiate()
-    printTerm("[LST2.0][EDoS] ... Instantiating container")
+    printTerm("[EDoS]   subindo o container")
     nodes[name].setIp(cfg.br_ip, cfg.mask)
-    printTerm(f"[LST2.0][EDoS] ... Setting IP {cfg.br_ip}")
+    printTerm(f"[EDoS]   IP {cfg.br_ip}")
     nodes[name].connectToInternet(cfg.gateway, cfg.mask)
-    printTerm("[LST2.0][EDoS] ... Connecting to Internet through Host")
+    printTerm("[EDoS]   ligando à internet pelo host")
 
 
 def createController(name: str, bridgeName: str) -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Controller {name}")
+    printTerm(f"[EDoS] Criando o controlador {name}")
     nodes[name] = Controller(name)
     nodes[name].instantiate()
     nodes[name].connect(nodes[bridgeName])
     nodes[name].setIp(cfg.controller_ip, cfg.mask, nodes[bridgeName])
     nodes[name].initController(cfg.controller_ip, cfg.controller_port)
     nodes[bridgeName].setController(cfg.controller_ip, cfg.controller_port)
-    printTerm(f"[LST2.0][EDoS] ... Ryu controller up at "
+    printTerm(f"[EDoS]   controlador Ryu no ar em "
               f"{cfg.controller_ip}:{cfg.controller_port}")
 
 
@@ -79,18 +118,27 @@ def attachHost(node: Host, ip: str) -> None:
 
 
 def createLoadBalancer() -> None:
-    printTerm(f"[LST2.0][EDoS] Creating Load Balancer lb ({cfg.lb_vip})")
+    printTerm(f"[EDoS] Criando o balanceador de carga lb ({cfg.lb_vip})")
     nodes['lb'] = Host('lb')
     nodes['lb'].instantiate(cfg.linuxclient)
     attachHost(nodes['lb'], cfg.lb_vip)
-    nodes['lb'].copyLocalToContainer('loadbalancer/lb.py', '/home/lb.py')
+    subprocess.run(
+        ["docker", "cp", "loadbalancer/lb.py", "lb:/home/lb.py"],
+        check=True, capture_output=True, text=True)
 
 
 def startLoadBalancer() -> None:
-    printTerm("[LST2.0][EDoS] ... Starting round-robin proxy on VIP")
-    nodes['lb'].run(
-        f"bash -c 'python3 /home/lb.py {cfg.lb_vip} {cfg.TARGET_PORT} "
-        f"/home/backends.txt > /home/lb.log 2>&1 &'")
+    printTerm("[EDoS]   iniciando o proxy round-robin no VIP")
+    args = [
+        "python3", "/home/lb.py", cfg.lb_vip, str(cfg.TARGET_PORT),
+        "/home/backends.txt",
+    ]
+    command = shlex.join(args) + " > /home/lb.log 2>&1 &"
+    result = nodes['lb'].run("bash -c " + shlex.quote(command))
+    if result.returncode:
+        raise RuntimeError(
+            "Não foi possível iniciar o load balancer: "
+            + result.stderr.decode("utf-8", "replace"))
 
 
 def expandFleet() -> list:
@@ -102,8 +150,98 @@ def expandFleet() -> list:
         return ['browsing'] * cfg.NUM_CLIENTS
     profiles = []
     for entry in fleet:
-        profiles.extend([entry['profile']] * int(entry.get('count', 1)))
+        profile = entry['profile']
+        if profile == 'pydash' and not getattr(cfg, 'PYDASH_ENABLED', False):
+            continue
+        profiles.extend([profile] * int(entry.get('count', 1)))
     return profiles
+
+
+def preparePydash() -> None:
+    if not getattr(cfg, 'PYDASH_ENABLED', False):
+        return
+    if cfg.TARGET_PORT != 80:
+        raise ValueError(
+            "The local pyDash ConnectionHandler uses HTTP port 80; "
+            "set TARGET_PORT=80 for the pyDash profile")
+    if not cfg.PYDASH_SOURCE_DIR or not cfg.PYDASH_MEDIA_DIR:
+        raise ValueError(
+            "PYDASH_ENABLED=True requires PYDASH_SOURCE_DIR and PYDASH_MEDIA_DIR "
+            "(export them as environment variables or set them in the GUI)")
+    source = Path(cfg.PYDASH_SOURCE_DIR).expanduser().resolve()
+    media = Path(cfg.PYDASH_MEDIA_DIR).expanduser().resolve()
+    mpd = Path(cfg.PYDASH_MPD_FILE)
+    if not (source / "main.py").is_file() or not (source / "dash_client.json").is_file():
+        raise FileNotFoundError(
+            f"PYDASH_SOURCE_DIR must contain main.py and dash_client.json: {source}")
+    if not media.is_dir():
+        raise FileNotFoundError(
+            f"Set PYDASH_MEDIA_DIR to a local DASH asset directory: {media}")
+    if mpd.is_absolute() or ".." in mpd.parts or not (media / mpd).is_file():
+        raise FileNotFoundError(
+            f"PYDASH_MPD_FILE must name an MPD file inside {media}: {mpd}")
+    media_url_path = Path(cfg.PYDASH_MEDIA_URL_PATH)
+    if media_url_path.is_absolute() or ".." in media_url_path.parts:
+        raise ValueError("PYDASH_MEDIA_URL_PATH must be a relative URL path")
+    # Fail before building the topology, not when the first client starts.
+    check_r2a_algorithm(
+        source, getattr(cfg, 'PYDASH_R2A_ALGORITHM', 'R2A_AverageThroughput'))
+
+    check = subprocess.run(
+        ["docker", "image", "inspect", cfg.pydashclient],
+        capture_output=True, text=True)
+    if check.returncode == 0:
+        return
+    if not getattr(cfg, 'PYDASH_BUILD_IMAGE', False):
+        raise RuntimeError(
+            f"Docker image {cfg.pydashclient} is missing; build "
+            "lst2.0/docker/pydash_client or enable PYDASH_BUILD_IMAGE")
+    context = Path(__file__).resolve().parent.parent / "docker" / "pydash_client"
+    printTerm(f"[EDoS] Construindo a imagem do pyDash {cfg.pydashclient}")
+    subprocess.run(
+        ["docker", "build", "--tag", cfg.pydashclient, str(context)],
+        check=True)
+
+
+def createPydashClient(node: Host, client_id: int) -> None:
+    source = Path(cfg.PYDASH_SOURCE_DIR).expanduser().resolve()
+    media_url_path = cfg.PYDASH_MEDIA_URL_PATH.strip("/")
+    mpd_path = quote(Path(cfg.PYDASH_MPD_FILE).as_posix(), safe="/")
+    mpd_url = f"http://{cfg.TARGET_VIP}/{media_url_path}/{mpd_path}"
+
+    with tempfile.TemporaryDirectory(prefix="lst-pydash-") as staging:
+        staged = Path(staging) / "pydash"
+        stage_pydash_source(
+            source, staged, mpd_url=mpd_url,
+            r2a_algorithm=getattr(
+                cfg, 'PYDASH_R2A_ALGORITHM', 'R2A_AverageThroughput'),
+            traffic_shaping=getattr(cfg, 'PYDASH_TRAFFIC_SHAPING', False))
+        subprocess.run(
+            ["docker", "cp", str(staged) + "/.", f"{node.getNodeName()}:/home/pydash"],
+            check=True, capture_output=True, text=True)
+
+    subprocess.run(
+        ["docker", "cp", "pydash_runner.py",
+         f"{node.getNodeName()}:/home/pydash_runner.py"],
+        check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["docker", "exec", node.getNodeName(), "mkdir", "-p",
+         "/home/pydash/results"],
+        check=True, capture_output=True, text=True)
+
+    command = shlex.join([
+        "python3", "/home/pydash_runner.py",
+        "--source", "/home/pydash",
+        "--log", "/home/pydash.log",
+        "--events", "/home/pydash_events.csv",
+        "--summary", "/home/pydash_qoe.json",
+    ]) + " > /home/pydash_runner.log 2>&1 &"
+    result = node.run("bash -c " + shlex.quote(command))
+    if result.returncode:
+        raise RuntimeError(
+            f"Could not start pyDash client {node.getNodeName()}: "
+            + result.stderr.decode("utf-8", "replace"))
+    PYDASH_CLIENTS.add(node.getNodeName())
 
 
 def createClients() -> None:
@@ -117,33 +255,28 @@ def createClients() -> None:
     # line-buffered, so nothing recorded before teardown is lost.
     for i, profile in enumerate(profiles, start=1):
         name = f"l{i}"
-        printTerm(f"[LST2.0][EDoS] Creating benign client {name} (profile={profile})")
+        printTerm(f"[EDoS] Criando o cliente legítimo {name} (perfil {profile})")
         nodes[name] = Host(name)
-        nodes[name].instantiate(cfg.linuxclient)
+        image = cfg.pydashclient if profile == 'pydash' else cfg.linuxclient
+        nodes[name].instantiate(image)
         attachHost(nodes[name], cfg.client_ip(i))
-        nodes[name].copyLocalToContainer('client_profiles.py', '/home/client_profiles.py')
-        nodes[name].run(
-            f"bash -c 'python3 /home/client_profiles.py "
-            f"--profile {profile} --target {cfg.TARGET_VIP} "
-            f"--port {cfg.TARGET_PORT} --seed {seed} --client-id {i} "
-<<<<<<< Updated upstream
-=======
-            # --duration 0 (fixed 2026-11-04): clients run until the teardown
-            # kills them. Before, each client counted EXPERIMENT_DURATION from
-            # its OWN start; clients are created one by one (~40s) before the
-            # capture/autoscaler/attack start, so they stopped in a staircase
-            # during the last ~40s of every run (benign load fading out, the
-            # autoscaler draining, false alarms at the end). The teardown copies
-            # each client's QoS log out before deleting the container.
->>>>>>> Stashed changes
-            f"--duration 0 --qos-csv /home/client_qos.csv "
-            f"> /home/client.log 2>&1 &'")
+        if profile == 'pydash':
+            createPydashClient(nodes[name], i)
+        else:
+            nodes[name].copyLocalToContainer(
+                'client_profiles.py', '/home/client_profiles.py')
+            nodes[name].run(
+                f"bash -c 'python3 /home/client_profiles.py "
+                f"--profile {profile} --target {cfg.TARGET_VIP} "
+                f"--port {cfg.TARGET_PORT} --seed {seed} --client-id {i} "
+                f"--duration 0 --qos-csv /home/client_qos.csv "
+                f"> /home/client.log 2>&1 &'")
 
 
 def createAttackers() -> None:
     for i in range(1, cfg.NUM_ATTACKERS + 1):
         name = f"a{i}"
-        printTerm(f"[LST2.0][EDoS] Creating attacker {name} (mode={cfg.ATTACK_MODE})")
+        printTerm(f"[EDoS] Criando o atacante {name} (modo {cfg.ATTACK_MODE})")
         nodes[name] = Host(name)
         nodes[name].instantiate(cfg.linuxclient)
         attachHost(nodes[name], cfg.attacker_ip(i))
@@ -170,17 +303,33 @@ def healthCheck() -> None:
     retries = getattr(cfg, 'HEALTHCHECK_RETRIES', 12)
     interval = getattr(cfg, 'HEALTHCHECK_INTERVAL', 3)
     url = f"http://{cfg.TARGET_VIP}:{cfg.TARGET_PORT}/"
-    printTerm(f"[LST2.0][EDoS] Health check: waiting for {url} to serve...")
+    printTerm(f"[EDoS] Esperando o serviço responder em {url}...")
     for attempt in range(1, retries + 1):
         r = subprocess.run(f"docker exec lb wget -q -T 4 -O - {url}",
                            shell=True, capture_output=True)
         if r.returncode == 0:
-            printTerm(f"[LST2.0][EDoS] ... VIP healthy on attempt {attempt}")
+            printTerm(f"[EDoS]   serviço respondendo (tentativa {attempt})")
             return
         time.sleep(interval)
     raise Exception(
         f"VIP {url} did not serve after {retries} attempts -- aborting "
         f"(topology/load balancer/replica did not come up)")
+
+
+def checkPydashMedia() -> None:
+    if not getattr(cfg, 'PYDASH_ENABLED', False):
+        return
+    media_url_path = cfg.PYDASH_MEDIA_URL_PATH.strip("/")
+    mpd_path = quote(Path(cfg.PYDASH_MPD_FILE).as_posix(), safe="/")
+    url = (f"http://{cfg.TARGET_VIP}:{cfg.TARGET_PORT}/"
+           f"{media_url_path}/{mpd_path}")
+    result = subprocess.run(
+        ["docker", "exec", "lb", "wget", "-q", "-T", "8", "-O", "/dev/null", url],
+        capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"pyDash MPD is not reachable through the VIP ({url}): "
+            f"{result.stderr.strip()}")
 
 
 def writeManifest() -> None:
@@ -218,12 +367,32 @@ def writeManifest() -> None:
     }
     with open(cfg.RUN_MANIFEST, 'w') as f:
         json.dump(manifest, f, indent=2)
-    printTerm(f"[LST2.0][EDoS] Run manifest -> {cfg.RUN_MANIFEST} "
-              f"(git {(sha or 'unknown')[:8]}{' +dirty' if dirty else ''}, "
+    printTerm(f"[EDoS] Configuração da rodada salva em {cfg.RUN_MANIFEST} "
+              f"(git {(sha or 'desconhecido')[:8]}"
+              f"{' com alterações não commitadas' if dirty else ''}, "
               f"seed {getattr(cfg, 'SEED', 0)})")
 
 
 # --- Teardown / reporting -------------------------------------------------
+def stopPydashClient(name: str, timeout: float = 15.0) -> None:
+    # The runner writes pydash_qoe.json only when the player stops. If the run
+    # ends before the video does, ask it to stop (SIGTERM) so it still writes
+    # a partial summary, and wait for that file before copying it out.
+    subprocess.run(
+        ["docker", "exec", name, "pkill", "-TERM", "-f", "/home/pydash_runner.py"],
+        capture_output=True, text=True)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        done = subprocess.run(
+            ["docker", "exec", name, "test", "-f", "/home/pydash_qoe.json"],
+            capture_output=True)
+        if done.returncode == 0:
+            return
+        time.sleep(0.5)
+    printTerm(f"[EDoS] AVISO: o pyDash em {name} não gravou o resumo de QoE "
+              f"em {timeout:.0f}s")
+
+
 def collectClientQoS():
     # Pull each benign client's per-request QoS log OUT of its container before
     # the container is destroyed -- otherwise the data (latency/success of the
@@ -231,16 +400,62 @@ def collectClientQoS():
     for name, node in nodes.items():
         if not name.startswith('l'):
             continue
+        if name in PYDASH_CLIENTS:
+            stopPydashClient(name)
+            destination = RUN_DIR / f'pydash_{name}'
+            destination.mkdir(parents=True, exist_ok=True)
+            for remote_name in (
+                "pydash.log", "pydash_runner.log",
+                "pydash_events.csv", "pydash_qoe.json",
+            ):
+                result = subprocess.run(
+                    ["docker", "cp", f"{name}:/home/{remote_name}",
+                     str(destination / remote_name)],
+                    capture_output=True, text=True)
+                if result.returncode:
+                    printTerm(
+                        f"[EDoS] AVISO: {remote_name} não veio de {name}: "
+                        f"{result.stderr.strip()}")
+            results_dir = destination / "results"
+            results_dir.mkdir(exist_ok=True)
+            result = subprocess.run(
+                ["docker", "cp", f"{name}:/home/pydash/results/.",
+                 str(results_dir)],
+                capture_output=True, text=True)
+            if result.returncode:
+                printTerm(
+                    f"[EDoS] AVISO: gráficos do pyDash indisponíveis para "
+                    f"{name}: {result.stderr.strip()}")
+            continue
         try:
             node.copyContainerToLocal('/home/client_qos.csv',
-                                      f'flows/qos_{name}.csv')
+                                      str(RUN_DIR / f'qos_{name}.csv'))
         except Exception:
             pass  # a client that never wrote a QoS file just has nothing to copy
 
 
+def collectContainerLogs():
+    # Logs de dentro dos containers (balanceador, clientes, atacantes) somem
+    # com eles; copia para logs/ da rodada antes de apagar.
+    wanted = {'lb': ['lb.log']}
+    for name in nodes:
+        if name.startswith('a'):
+            wanted[name] = ['attacker.log']
+        elif name.startswith('l') and name not in PYDASH_CLIENTS:
+            wanted[name] = ['client.log']
+    for name, files in wanted.items():
+        if name not in nodes:
+            continue
+        for remote_name in files:
+            local = RUN_DIR / 'logs' / f'{name}_{remote_name}'
+            subprocess.run(["docker", "cp", f"{name}:/home/{remote_name}", str(local)],
+                           capture_output=True, text=True)
+
+
 def unmakeChanges():
     collectClientQoS()
-    printTerm("[LST2.0][EDoS] Deleting containers")
+    collectContainerLogs()
+    printTerm("[EDoS] Apagando os containers")
     if autoscaler is not None:
         autoscaler.delete_replicas()
     for _, node in nodes.items():
@@ -248,23 +463,23 @@ def unmakeChanges():
 
 
 def convertPcap():
-    # flows/br0 keeps the pcaps of every previous run; only convert the ones
-    # tshark wrote during this run.
-    pcaps = [p for p in glob('flows/br0/*.pcap') if path.getmtime(p) >= RUN_START]
-    printTerm(f"[LST2.0][EDoS] Converting {len(pcaps)} pcap files with CICFlowMeter")
+    if RUN_DIR is None:
+        return
+    # A pasta pcap/ da rodada só tem as capturas desta rodada.
+    pcaps = sorted(p.name for p in (RUN_DIR / 'pcap').glob('*.pcap'))
+    printTerm(f"[EDoS] Convertendo {len(pcaps)} arquivos pcap em fluxos com o CICFlowMeter")
     if len(pcaps) == 0:
         return
-    hostPath = getcwd() + '/flows'
-    containerPath = '/home/flows'
-    cic = CICFlowMeter('cic', hostPath, containerPath)
+    containerPath = '/home/rodada'
+    cic = CICFlowMeter('cic', str(RUN_DIR), containerPath)
     cic.instantiate()
-    cic.analyzeMany(['/home/' + pcap for pcap in pcaps], containerPath,
+    cic.analyzeMany([f'{containerPath}/pcap/{p}' for p in pcaps], containerPath,
                     getattr(cfg, 'CIC_JOBS', min(4, cpu_count() or 1)))
     cic.delete()
 
     # Only CICFlowMeter's output (named after the dump*.pcap files), not
-    # edos_cost*.csv or a previous final_report.csv.
-    csvs = glob('flows/dump*.csv')
+    # edos_cost.csv or qos_l*.csv.
+    csvs = sorted(glob(str(RUN_DIR / 'dump*.csv')))
     # De-duplicate the proxy's double-count (#1) and label by IP range (#2),
     # per-file so each file's own header locates the Src/Dst/Label columns.
     canonical_header = ''
@@ -281,16 +496,17 @@ def convertPcap():
         all_rows.extend(rows)
         for k in totals:
             totals[k] += stats.get(k, 0)
-    subprocess.run('rm -f flows/dump*', shell=True)
-    with open(hostPath + '/final_report.csv', 'w') as f:
+    for c in csvs:
+        Path(c).unlink(missing_ok=True)
+    with open(RUN_DIR / 'final_report.csv', 'w') as f:
         f.write(canonical_header + '\n' + '\n'.join(all_rows) + '\n')
     checkCaptureCoverage(canonical_header, all_rows)
     printTerm(
-        f"[LST2.0][EDoS] Dataset: {totals['kept']} flows kept "
-        f"(attack={totals['attack']} benign={totals['benign']} "
-        f"unknown={totals['unknown']}), "
-        f"{totals['dropped_internal']} internal-hop flows dropped (dedup), "
-        f"{totals['malformed']} malformed")
+        f"[EDoS] Dataset: {totals['kept']} fluxos mantidos "
+        f"({totals['attack']} de ataque, {totals['benign']} legítimos, "
+        f"{totals['unknown']} sem rótulo); "
+        f"{totals['dropped_internal']} duplicados entre saltos internos descartados; "
+        f"{totals['malformed']} malformados")
 
 
 def checkCaptureCoverage(header, rows, min_fraction=0.95):
@@ -310,25 +526,59 @@ def checkCaptureCoverage(header, rows, min_fraction=0.95):
                 pass
         span = (max(ts) - min(ts)).total_seconds() if ts else 0
     except ValueError:
-        printTerm("[LST2.0][EDoS] WARNING: could not check capture coverage")
+        printTerm("[EDoS] AVISO: não deu para conferir se a captura cobriu a rodada inteira")
         return
     if duration > 0 and span < min_fraction * duration:
-        printTerm(f"[LST2.0][EDoS] WARNING: CAPTURE TRUNCATED -- flows span only "
-                  f"{span:.0f}s of a {duration}s run. Do NOT use this run.")
+        printTerm(f"[EDoS] AVISO: CAPTURA INCOMPLETA. Os fluxos cobrem só "
+                  f"{span:.0f}s de uma rodada de {duration}s. NÃO use esta rodada.")
     else:
-        printTerm(f"[LST2.0][EDoS] Capture coverage OK: flows span {span:.0f}s")
+        printTerm(f"[EDoS] Captura completa: os fluxos cobrem {span:.0f}s")
+
+
+def analyzeRun():
+    # Gráfico e métricas derivadas da rodada, gravados na própria pasta. Falhas
+    # aqui não podem atrapalhar o desmonte: os dados brutos já estão salvos.
+    if RUN_DIR is None or not (RUN_DIR / 'edos_cost.csv').exists():
+        printTerm("[EDoS] Sem edos_cost.csv nesta rodada; métricas não calculadas")
+        return
+    here = Path(__file__).resolve().parent
+    steps = [
+        ("Gerando o gráfico (plot_edos.py)", "plot_edos.py"),
+        ("Calculando as métricas derivadas (NCO / EAF / W_yoyo / QoS)", "edos_metrics.py"),
+    ]
+    for message, script in steps:
+        printTerm(f"[EDoS] {message}...")
+        try:
+            r = subprocess.run(
+                [sys.executable, str(here / script), "--run-dir", str(RUN_DIR)],
+                capture_output=True, text=True, cwd=str(here), timeout=600)
+        except Exception as ex:
+            printTerm(f"[EDoS] AVISO: {script} falhou: {ex}")
+            continue
+        for line in (r.stdout or '').splitlines():
+            printTerm(line)
+        if r.returncode:
+            printTerm(f"[EDoS] AVISO: {script} terminou com erro "
+                      f"(código {r.returncode}): {(r.stderr or '').strip()[-500:]}")
+
+
+def finishRun():
+    unmakeChanges()
+    convertPcap()
+    analyzeRun()
+    if RUN_DIR is not None:
+        printTerm(f"[EDoS] Resultados da rodada em {RUN_DIR}")
 
 
 def signal_handler(sig, frame):
     # Ignore repeated stop requests so a second CTRL+C/click doesn't start a second teardown
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
         signal.signal(s, signal.SIG_IGN)
-    print('\n[LST2.0][EDoS] CTRL+C received, tearing down...')
+    printTerm('\n[EDoS] Encerrando o experimento e desmontando a topologia...')
     if autoscaler is not None:
         autoscaler.stop()
-        print(autoscaler.summary())
-    unmakeChanges()
-    convertPcap()
+        printTerm(autoscaler.summary())
+    finishRun()
     sys.exit(0)
 
 
@@ -339,7 +589,8 @@ signal.signal(signal.SIGALRM, signal_handler)
 try:
     printTerm("LST 2.0 EDoS testbed  Copyright (C) 2022\n\n"
               "\tThis program comes with ABSOLUTELY NO WARRANTY.\n\n")
-    subprocess.run("mkdir flows 2>/dev/null", shell=True)
+    setupRunDir()
+    preparePydash()
 
     createBridge('br0')
     createController('c1', 'br0')
@@ -353,6 +604,7 @@ try:
     # Pre-flight: don't measure anything until the service actually serves, and
     # record how this run was produced (seed, config, git SHA) for reproducibility.
     healthCheck()
+    checkPydashMedia()
     writeManifest()
 
     createClients()
@@ -362,14 +614,15 @@ try:
                               rotateInterval=getattr(cfg, 'PCAP_ROTATE_SECONDS', 60))
     autoscaler.start()
 except Exception as ex:
-    unmakeChanges()
-    convertPcap()
+    printTerm(f"[EDoS] ERRO: {ex}")
+    finishRun()
     raise Exception(str(ex))
 
 _duration = getattr(cfg, 'EXPERIMENT_DURATION', 0)
 if _duration > 0:
-    printTerm(f'[LST2.0][EDoS] Running for {_duration}s. Press CTRL+C to stop early.')
+    # The GUI's countdown (templates/index.html) is armed by these two lines.
+    printTerm(f'[EDoS] Experimento rodando por {_duration}s. CTRL+C para parar antes.')
     signal.alarm(_duration)
 else:
-    printTerm('[LST2.0][EDoS] Running. Press CTRL+C to finish the experiment.')
+    printTerm('[EDoS] Experimento rodando sem tempo definido. CTRL+C para encerrar.')
 signal.pause()

@@ -16,7 +16,7 @@
 
 # Brief: Post-processing of an EDoS run into the derived metrics that sustain the
 # "low-and-slow costs more per byte" argument. Reads only the CSVs/JSON a run
-# already produces (edos_cost.csv, run_manifest.json, qos_l*.csv, final_report.csv)
+# already produces in its run folder (edos_cost.csv, run_manifest.json, qos_l*.csv, final_report.csv)
 # -- pure analysis, no infrastructure -- and emits a report + edos_metrics.json.
 #
 #   NCO   Normalized Cost Overhead: how far the attack drove the bill above the
@@ -31,7 +31,9 @@
 # Every assumption is printed and stored, so the definitions are auditable and
 # easy to adjust for the paper.
 #
-# Usage: python3 edos_metrics.py [--flows-dir flows] [--out flows/edos_metrics.json]
+# Usage: python3 edos_metrics.py [--run-dir rodadas/<rodada>] [--out <rodada>/edos_metrics.json]
+#   Sem --run-dir, usa a rodada mais recente em rodadas/. Lê SÓ a pasta da rodada,
+#   para que arquivos de outras rodadas (ex.: qos_l*.csv) não entrem na conta.
 
 import argparse
 import csv
@@ -207,6 +209,50 @@ def load_qos(flows_dir, cfg, t0):
     return agg, yoyo
 
 
+def load_pydash_qoe(flows_dir):
+    clients = []
+    for path in sorted(glob.glob(os.path.join(flows_dir, 'pydash_l*',
+                                               'pydash_qoe.json'))):
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        client_name = os.path.basename(os.path.dirname(path))
+        if client_name.startswith('pydash_'):
+            client_name = client_name[len('pydash_'):]
+        clients.append({
+            'client': client_name,
+            'return_code': data.get('return_code'),
+            # False: the run ended before the video did (partial summary).
+            'completed': data.get('completed'),
+            'last_execution_time_seconds': data.get('last_execution_time_seconds'),
+            'segments_downloaded': data.get('segments_downloaded'),
+            'pauses_number': data.get('pauses_number'),
+            'average_pause_seconds': data.get('average_pause_seconds'),
+            'total_pause_seconds': data.get('total_pause_seconds'),
+            'average_quality_index': data.get('average_quality_index'),
+            'buffer_samples': data.get('buffer_samples', 0),
+            'minimum_buffer_segments': data.get('minimum_buffer_segments'),
+            'mean_throughput_bps': data.get('mean_throughput_bps'),
+        })
+    return {'clients': clients, 'client_count': len(clients)}
+
+
+def check_client_count(manifest, qos_files, pydash_files):
+    """Compara os arquivos de QoS com a frota declarada no manifesto. Mais
+    arquivos que clientes indica sobra de outra rodada; menos indica cliente que
+    não gravou QoS."""
+    fleet = manifest.get('fleet_expanded')
+    if not isinstance(fleet, list):
+        return {'expected': None, 'message': None}
+    expected = sum(1 for p in fleet if p != 'pydash')
+    expected_pydash = len(fleet) - expected
+    problems = []
+    if qos_files != expected:
+        problems.append(f'{qos_files} arquivos qos_l*.csv para {expected} clientes HTTP')
+    if pydash_files != expected_pydash:
+        problems.append(f'{pydash_files} resumos do pyDash para {expected_pydash} clientes pyDash')
+    return {'expected': expected, 'message': '; '.join(problems) or None}
+
+
 # --- W_yoyo ---------------------------------------------------------------
 def w_yoyo(cost, cfg):
     if cfg['ATTACK_MODE'] != 'yoyo':
@@ -230,9 +276,18 @@ def rate(ok, req):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--flows-dir', default='flows')
+    ap.add_argument('--run-dir', '--flows-dir', dest='flows_dir', default=None,
+                    help='pasta da rodada (padrão: a mais recente em rodadas/)')
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
+    if args.flows_dir is None:
+        import edos_rodadas
+        latest = edos_rodadas.latest_run_dir()
+        if latest is None:
+            raise SystemExit("[metrics] Nenhuma rodada com edos_cost.csv em rodadas/; "
+                             "use --run-dir.")
+        args.flows_dir = str(latest)
+        print(f"[metrics] Usando a rodada mais recente: {latest}")
     out_path = args.out or os.path.join(args.flows_dir, 'edos_metrics.json')
 
     manifest = load_manifest(args.flows_dir)
@@ -252,10 +307,13 @@ def main():
 
     wy, wy_note = w_yoyo(cost, cfg)
     qos, yoyo = load_qos(args.flows_dir, cfg, cost['t0'])
+    pydash_qoe = load_pydash_qoe(args.flows_dir)
+    qos_warning = check_client_count(manifest, qos['files'], pydash_qoe['client_count'])
 
     lat = sorted(qos['latencies_ok'])
     result = {
         'run': {
+            'dir': os.path.abspath(args.flows_dir),
             'git_sha': manifest.get('git_sha'),
             'seed': manifest.get('seed'),
             'attack_mode': cfg['ATTACK_MODE'],
@@ -276,6 +334,8 @@ def main():
         'W_yoyo_note': wy_note,
         'qos': {
             'files': qos['files'], 'requests': qos['requests'],
+            'expected_files': qos_warning['expected'],
+            'warning': qos_warning['message'],
             'success_rate': rate(qos['ok'], qos['requests']),
             'latency_ms': {
                 'mean': (sum(lat) / len(lat)) if lat else None,
@@ -288,6 +348,7 @@ def main():
             'success_rate_attack_on': rate(qos['on']['ok'], qos['on']['req']) if yoyo else None,
             'success_rate_attack_off': rate(qos['off']['ok'], qos['off']['req']) if yoyo else None,
         },
+        'pydash_qoe': pydash_qoe,
         'assumptions': {
             'baseline': 'MIN_REPLICAS * p_vm_per_sec * duration (compute floor, no scaling)',
             'EAF': 'extra_cost / attacker_bytes; ' + abytes_note,
@@ -310,6 +371,7 @@ def _fmt(x, nd=4):
 
 def _print_report(r):
     print("\n[LST2.0][EDoS] ===== Derived metrics =====")
+    print(f"  Pasta          : {r['run']['dir']}")
     print(f"  Run            : mode={r['run']['attack_mode']} "
           f"seed={r['run']['seed']} duration={r['run']['duration_s']}s")
     c = r['cost']
@@ -326,6 +388,8 @@ def _print_report(r):
     q = r['qos']
     print(f"  QoS (benign)   : {q['requests']} reqs from {q['files']} clients, "
           f"success={_fmt(q['success_rate'], 3)}")
+    if q.get('warning'):
+        print(f"    AVISO        : {q['warning']}")
     lm = q['latency_ms']
     print(f"    latency ms   : mean={_fmt(lm['mean'],1)} p50={_fmt(lm['p50'],1)} "
           f"p95={_fmt(lm['p95'],1)} p99={_fmt(lm['p99'],1)}")
@@ -334,6 +398,15 @@ def _print_report(r):
               f"/ {_fmt(q['success_rate_attack_off'],3)} (attack pulse)")
     for prof, v in q['by_profile'].items():
         print(f"    {prof:<12}: {v['requests']} reqs, success={_fmt(v['success_rate'],3)}")
+    pydash = r['pydash_qoe']
+    for client in pydash['clients']:
+        playback = ('complete' if client['completed']
+                    else f"partial ({_fmt(client['last_execution_time_seconds'], 0)}s)")
+        print(f"  pyDash {client['client']}: playback={playback}, "
+              f"pauses={client['pauses_number']}, "
+              f"avg_pause={_fmt(client['average_pause_seconds'], 2)}s, "
+              f"total_pause={_fmt(client['total_pause_seconds'], 1)}s, "
+              f"mean_throughput={_fmt(client['mean_throughput_bps'], 0)}bps")
 
 
 if __name__ == '__main__':

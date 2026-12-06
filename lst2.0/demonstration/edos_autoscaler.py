@@ -30,9 +30,11 @@
 #   * LCU cost -- compute (per billed replica) + ALB LCU (active & new conns) +
 #                 data processed, from a documented, swappable pricing profile.
 
+import shlex
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from host import Host
 
@@ -96,7 +98,21 @@ class Autoscaler(threading.Thread):
         ip = cfg.web_ip(i)
         now = time.time()
         node = Host(name)
-        node.instantiate(cfg.webserver)
+        if getattr(cfg, 'PYDASH_ENABLED', False):
+            media_dir = Path(cfg.PYDASH_MEDIA_DIR).expanduser().resolve()
+            media_path = cfg.PYDASH_MEDIA_URL_PATH.strip('/')
+            if not media_path or '..' in Path(media_path).parts:
+                raise ValueError("PYDASH_MEDIA_URL_PATH must be a safe URL path")
+            destination = f"/var/www/html/{media_path}"
+            docker_command = shlex.join([
+                "docker", "run", "-d", "--network=none", "--privileged",
+                "--mount",
+                f"type=bind,source={media_dir},target={destination},readonly",
+                f"--name={name}", "--dns=8.8.8.8", cfg.webserver,
+            ])
+            node.instantiate(cfg.webserver, dockerCommand=docker_command)
+        else:
+            node.instantiate(cfg.webserver)
         node.connect(self._bridge)
         node.setIp(ip, cfg.mask, self._bridge)
         node.setDefaultGateway(cfg.gateway, self._bridge)
@@ -104,10 +120,11 @@ class Autoscaler(threading.Thread):
         if immediate:
             # Baseline pool: the service was already warm before the attack.
             r.state = ACTIVE
-            self._log(f"[autoscaler] START -> {name} ({ip}) active")
+            self._log(f"[autoscaler] Réplica {name} ({ip}) iniciada e já atendendo "
+                      f"(pool inicial)")
         else:
-            self._log(f"[autoscaler] SCALE UP -> {name} ({ip}) warming "
-                      f"({self._warmup()}s before it serves)")
+            self._log(f"[autoscaler] AUMENTANDO: criando a réplica {name} ({ip}); "
+                      f"aquece por {self._warmup()}s antes de atender")
         self._replicas.append(r)
         self.scale_up_events += 1
         self._sync_backends()
@@ -132,8 +149,8 @@ class Autoscaler(threading.Thread):
             return
         r.state = DRAINING
         r.state_since = time.time()
-        self._log(f"[autoscaler] SCALE DOWN -> w{r.index} draining "
-                  f"({self._drain_timeout()}s for in-flight connections)")
+        self._log(f"[autoscaler] REDUZINDO: réplica w{r.index} saiu do pool; "
+                  f"{self._drain_timeout()}s para terminar as conexões em andamento")
         self.scale_down_events += 1
         # Remove it from the pool first so no new connection is routed to it.
         self._sync_backends()
@@ -148,13 +165,13 @@ class Autoscaler(threading.Thread):
             if r.state == WARMING and now - r.state_since >= self._warmup():
                 r.state = ACTIVE
                 r.state_since = now
-                self._log(f"[autoscaler] w{r.index} warmed up -> active")
+                self._log(f"[autoscaler] Réplica w{r.index} terminou de aquecer e passou a atender")
                 changed = True
             elif r.state == DRAINING and now - r.state_since >= self._drain_timeout():
                 r.end = now
                 self._bill_quantum_shortfall(r)
-                self._log(f"[autoscaler] w{r.index} drained -> removed "
-                          f"(lived {r.end - r.start:.0f}s)")
+                self._log(f"[autoscaler] Réplica w{r.index} removida "
+                          f"(ficou viva {r.end - r.start:.0f}s)")
                 r.node.delete()
                 removed.append(r)
         if removed:
@@ -200,8 +217,8 @@ class Autoscaler(threading.Thread):
             self.vm_cost += extra
             self.quantum_penalty += extra
             self.cost = self.vm_cost + self.lcu_cost + self.bw_cost
-            self._log(f"[autoscaler] w{r.index} billed quantum: "
-                      f"+{shortfall:.0f}s (lived {life:.0f}s < {quantum:.0f}s)")
+            self._log(f"[autoscaler] Réplica w{r.index} viveu só {life:.0f}s, mas a "
+                      f"cobrança mínima é {quantum:.0f}s: +{shortfall:.0f}s cobrados")
 
     # --- Load signal ------------------------------------------------------
     def _read_lb_file(self, remote_path):
@@ -323,8 +340,12 @@ class Autoscaler(threading.Thread):
                         f"{warming},{active},{draining},"
                         f"{new_conns_per_s:.2f},{bytes_per_s:.0f},"
                         f"{self.vm_cost:.6f},{self.lcu_cost:.6f},{self.bw_cost:.6f}\n")
-            self._log(f"[autoscaler] billed={billed} (w{warming}/a{active}/d{draining}) "
-                      f"conns={conns} new/s={new_conns_per_s:.1f} cost={self.cost:.4f}")
+            # The GUI (templates/index.html, parseLogLine) reads this line to draw
+            # the live charts: keep both in sync when changing the wording.
+            self._log(f"[autoscaler] Réplicas pagas: {billed} "
+                      f"({active} atendendo, {warming} aquecendo, {draining} saindo) | "
+                      f"conexões abertas: {conns} | novas conexões/s: {new_conns_per_s:.1f} | "
+                      f"custo até agora: {self.cost:.4f}")
             self._decide(conns, active)
             time.sleep(cfg.TICK_SECONDS)
 
@@ -344,16 +365,16 @@ class Autoscaler(threading.Thread):
     def summary(self):
         p = self._price
         return (
-            "\n[LST2.0][EDoS] ===== Cost report =====\n"
-            f"  Pricing profile   : {p.get('cloud', 'n/a')}\n"
-            f"  Scale-up events   : {self.scale_up_events}\n"
-            f"  Scale-down events : {self.scale_down_events}\n"
-            f"  Replica-seconds   : {self.replica_seconds:.0f} "
-            f"(incl. {self.quantum_penalty / max(self._p('p_vm_per_sec', 1e-9), 1e-9):.0f}s "
-            f"billed by the quantum)\n"
-            f"  Compute cost      : {self.vm_cost:.4f}\n"
-            f"  ALB LCU cost      : {self.lcu_cost:.4f}\n"
-            f"  Bandwidth cost    : {self.bw_cost:.4f}\n"
-            f"  TOTAL cost        : {self.cost:.4f}\n"
-            f"  Detailed timeline : {cfg.COST_CSV}\n"
+            "\n[EDoS] ===== Relatório de custo =====\n"
+            f"  Tabela de preços       : {p.get('cloud', 'n/a')}\n"
+            f"  Réplicas adicionadas   : {self.scale_up_events}\n"
+            f"  Réplicas retiradas     : {self.scale_down_events}\n"
+            f"  Segundos de réplica    : {self.replica_seconds:.0f} "
+            f"(dos quais {self.quantum_penalty / max(self._p('p_vm_per_sec', 1e-9), 1e-9):.0f}s "
+            f"pela cobrança mínima)\n"
+            f"  Custo de computação    : {self.vm_cost:.4f}\n"
+            f"  Custo do balanceador   : {self.lcu_cost:.4f}\n"
+            f"  Custo de banda         : {self.bw_cost:.4f}\n"
+            f"  CUSTO TOTAL            : {self.cost:.4f}\n"
+            f"  Linha do tempo (CSV)   : {cfg.COST_CSV}\n"
         )
