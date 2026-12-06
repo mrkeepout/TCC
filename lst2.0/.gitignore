@@ -4,6 +4,7 @@ __pycache__/
 
 # EDoS experiment runtime artifacts
 demonstration/flows/
+demonstration/rodadas/
 demonstration/logs/
 demonstration/loadbalancer/backends.txt
 demonstration/.edos_overrides.py

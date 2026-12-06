@@ -287,9 +287,16 @@ BENCH_STOP_AFTER_FAILS = 2   # stop the sweep after this many consecutive failin
 SCALE_TARGET_UTIL = 0.75
 SCALE_DOWN_UTIL = 0.25
 
-# --- Output ---
-COST_CSV = 'flows/edos_cost.csv'
-RUN_MANIFEST = 'flows/run_manifest.json'
+# --- Output: uma pasta por rodada ---
+# Cada rodada grava tudo (capturas, final_report.csv, edos_cost.csv, qos_l*.csv,
+# pyDash, manifesto, métricas, gráfico e logs) em
+# RESULTS_DIR/<EXPERIMENT_NAME>_<AAAAMMDD_HHMMSS>/ (ver edos_rodadas.py).
+EXPERIMENT_NAME = ''      # vazio = nome automático, ex.: yoyo-slowloris-2atk-seed1337
+RESULTS_DIR = 'rodadas'   # relativo a lst2.0/demonstration
+RUN_DIR = ''              # preenchido pela GUI; vazio = o edos.py cria a pasta
+# Caminhos dentro da pasta da rodada (o edos.py troca pelo caminho completo ao iniciar).
+COST_CSV = 'edos_cost.csv'
+RUN_MANIFEST = 'run_manifest.json'
 
 # --- Experiment duration (0 = unlimited, stop with CTRL+C) ---
 # Default spans 3 full yoyo cycles (3 x (PULSE_ON+PULSE_OFF) = 3 x 120s), so a

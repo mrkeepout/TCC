@@ -28,7 +28,7 @@ import sys
 import tempfile
 import time
 from glob import glob
-from os import cpu_count, getcwd, path
+from os import cpu_count
 from pathlib import Path
 from urllib.parse import quote
 
@@ -40,30 +40,55 @@ from pydash_runner import check_r2a_algorithm, stage_pydash_source
 
 import edos_config as cfg
 import edos_labeling
+import edos_rodadas
 from edos_autoscaler import Autoscaler
 
 nodes = {}
 autoscaler = None
 RUN_START = time.time()
 PYDASH_CLIENTS = set()
+# Pasta desta rodada (RESULTS_DIR/<nome>_<AAAAMMDD_HHMMSS>); definida em setupRunDir().
+RUN_DIR = None
+RUN_LOG = None
 
 
 def printTerm(string: str) -> None:
-    subprocess.run(f"echo \"{string}\"", shell=True)
+    print(string, flush=True)
+    if RUN_LOG is not None:
+        try:
+            with open(RUN_LOG, 'a', encoding='utf-8') as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {string}\n")
+        except OSError:
+            pass
 
 
-def archivePreviousPydashArtifacts() -> None:
-    timestamp = time.strftime("%Y%m%d_%H%M%S")
-    for previous in Path("flows").glob("pydash_l*"):
-        if previous.is_dir():
-            previous.rename(
-                previous.with_name(f"archived_{previous.name}_{timestamp}"))
+def setupRunDir() -> None:
+    # Cada rodada tem a sua pasta: nada de uma rodada anterior (qos_l*.csv,
+    # pcaps, pyDash) entra nas métricas desta. A GUI já cria a pasta e passa
+    # RUN_DIR; rodando o edos.py direto, ela é criada aqui.
+    global RUN_DIR, RUN_LOG
+    if getattr(cfg, 'RUN_DIR', ''):
+        RUN_DIR = Path(cfg.RUN_DIR).expanduser().resolve()
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+    else:
+        values = {k: getattr(cfg, k) for k in (
+            'EXPERIMENT_NAME', 'RESULTS_DIR', 'ATTACK_MODE', 'SLOW_TEST',
+            'NUM_ATTACKERS', 'SEED') if hasattr(cfg, k)}
+        RUN_DIR = edos_rodadas.new_run_dir(values, RUN_START).resolve()
+    (RUN_DIR / 'pcap').mkdir(exist_ok=True)
+    (RUN_DIR / 'logs').mkdir(exist_ok=True)
+    cfg.RUN_DIR = str(RUN_DIR)
+    cfg.COST_CSV = str(RUN_DIR / 'edos_cost.csv')
+    cfg.RUN_MANIFEST = str(RUN_DIR / 'run_manifest.json')
+    RUN_LOG = RUN_DIR / 'logs' / 'edos.log'
+    printTerm(f"[EDoS] Pasta da rodada: {RUN_DIR}")
 
 
 # --- Topology building blocks --------------------------------------------
 def createBridge(name: str) -> None:
     printTerm(f"[EDoS] Criando o switch {name}")
-    nodes[name] = Switch(name, getcwd() + '/flows/' + name, '/home/pcap')
+    # As capturas vão direto para a pasta da rodada.
+    nodes[name] = Switch(name, str(RUN_DIR / 'pcap'), '/home/pcap')
     nodes[name].run('mkdir /home/pcap > /dev/null 2>&1')
     nodes[name].instantiate()
     printTerm("[EDoS]   subindo o container")
@@ -377,7 +402,7 @@ def collectClientQoS():
             continue
         if name in PYDASH_CLIENTS:
             stopPydashClient(name)
-            destination = Path('flows') / f'pydash_{name}'
+            destination = RUN_DIR / f'pydash_{name}'
             destination.mkdir(parents=True, exist_ok=True)
             for remote_name in (
                 "pydash.log", "pydash_runner.log",
@@ -404,13 +429,32 @@ def collectClientQoS():
             continue
         try:
             node.copyContainerToLocal('/home/client_qos.csv',
-                                      f'flows/qos_{name}.csv')
+                                      str(RUN_DIR / f'qos_{name}.csv'))
         except Exception:
             pass  # a client that never wrote a QoS file just has nothing to copy
 
 
+def collectContainerLogs():
+    # Logs de dentro dos containers (balanceador, clientes, atacantes) somem
+    # com eles; copia para logs/ da rodada antes de apagar.
+    wanted = {'lb': ['lb.log']}
+    for name in nodes:
+        if name.startswith('a'):
+            wanted[name] = ['attacker.log']
+        elif name.startswith('l') and name not in PYDASH_CLIENTS:
+            wanted[name] = ['client.log']
+    for name, files in wanted.items():
+        if name not in nodes:
+            continue
+        for remote_name in files:
+            local = RUN_DIR / 'logs' / f'{name}_{remote_name}'
+            subprocess.run(["docker", "cp", f"{name}:/home/{remote_name}", str(local)],
+                           capture_output=True, text=True)
+
+
 def unmakeChanges():
     collectClientQoS()
+    collectContainerLogs()
     printTerm("[EDoS] Apagando os containers")
     if autoscaler is not None:
         autoscaler.delete_replicas()
@@ -419,23 +463,23 @@ def unmakeChanges():
 
 
 def convertPcap():
-    # flows/br0 keeps the pcaps of every previous run; only convert the ones
-    # tshark wrote during this run.
-    pcaps = [p for p in glob('flows/br0/*.pcap') if path.getmtime(p) >= RUN_START]
+    if RUN_DIR is None:
+        return
+    # A pasta pcap/ da rodada só tem as capturas desta rodada.
+    pcaps = sorted(p.name for p in (RUN_DIR / 'pcap').glob('*.pcap'))
     printTerm(f"[EDoS] Convertendo {len(pcaps)} arquivos pcap em fluxos com o CICFlowMeter")
     if len(pcaps) == 0:
         return
-    hostPath = getcwd() + '/flows'
-    containerPath = '/home/flows'
-    cic = CICFlowMeter('cic', hostPath, containerPath)
+    containerPath = '/home/rodada'
+    cic = CICFlowMeter('cic', str(RUN_DIR), containerPath)
     cic.instantiate()
-    cic.analyzeMany(['/home/' + pcap for pcap in pcaps], containerPath,
+    cic.analyzeMany([f'{containerPath}/pcap/{p}' for p in pcaps], containerPath,
                     getattr(cfg, 'CIC_JOBS', min(4, cpu_count() or 1)))
     cic.delete()
 
     # Only CICFlowMeter's output (named after the dump*.pcap files), not
-    # edos_cost*.csv or a previous final_report.csv.
-    csvs = glob('flows/dump*.csv')
+    # edos_cost.csv or qos_l*.csv.
+    csvs = sorted(glob(str(RUN_DIR / 'dump*.csv')))
     # De-duplicate the proxy's double-count (#1) and label by IP range (#2),
     # per-file so each file's own header locates the Src/Dst/Label columns.
     canonical_header = ''
@@ -452,8 +496,9 @@ def convertPcap():
         all_rows.extend(rows)
         for k in totals:
             totals[k] += stats.get(k, 0)
-    subprocess.run('rm -f flows/dump*', shell=True)
-    with open(hostPath + '/final_report.csv', 'w') as f:
+    for c in csvs:
+        Path(c).unlink(missing_ok=True)
+    with open(RUN_DIR / 'final_report.csv', 'w') as f:
         f.write(canonical_header + '\n' + '\n'.join(all_rows) + '\n')
     checkCaptureCoverage(canonical_header, all_rows)
     printTerm(
@@ -490,16 +535,50 @@ def checkCaptureCoverage(header, rows, min_fraction=0.95):
         printTerm(f"[EDoS] Captura completa: os fluxos cobrem {span:.0f}s")
 
 
+def analyzeRun():
+    # Gráfico e métricas derivadas da rodada, gravados na própria pasta. Falhas
+    # aqui não podem atrapalhar o desmonte: os dados brutos já estão salvos.
+    if RUN_DIR is None or not (RUN_DIR / 'edos_cost.csv').exists():
+        printTerm("[EDoS] Sem edos_cost.csv nesta rodada; métricas não calculadas")
+        return
+    here = Path(__file__).resolve().parent
+    steps = [
+        ("Gerando o gráfico (plot_edos.py)", "plot_edos.py"),
+        ("Calculando as métricas derivadas (NCO / EAF / W_yoyo / QoS)", "edos_metrics.py"),
+    ]
+    for message, script in steps:
+        printTerm(f"[EDoS] {message}...")
+        try:
+            r = subprocess.run(
+                [sys.executable, str(here / script), "--run-dir", str(RUN_DIR)],
+                capture_output=True, text=True, cwd=str(here), timeout=600)
+        except Exception as ex:
+            printTerm(f"[EDoS] AVISO: {script} falhou: {ex}")
+            continue
+        for line in (r.stdout or '').splitlines():
+            printTerm(line)
+        if r.returncode:
+            printTerm(f"[EDoS] AVISO: {script} terminou com erro "
+                      f"(código {r.returncode}): {(r.stderr or '').strip()[-500:]}")
+
+
+def finishRun():
+    unmakeChanges()
+    convertPcap()
+    analyzeRun()
+    if RUN_DIR is not None:
+        printTerm(f"[EDoS] Resultados da rodada em {RUN_DIR}")
+
+
 def signal_handler(sig, frame):
     # Ignore repeated stop requests so a second CTRL+C/click doesn't start a second teardown
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
         signal.signal(s, signal.SIG_IGN)
-    print('\n[EDoS] Encerrando o experimento e desmontando a topologia...')
+    printTerm('\n[EDoS] Encerrando o experimento e desmontando a topologia...')
     if autoscaler is not None:
         autoscaler.stop()
-        print(autoscaler.summary())
-    unmakeChanges()
-    convertPcap()
+        printTerm(autoscaler.summary())
+    finishRun()
     sys.exit(0)
 
 
@@ -510,8 +589,7 @@ signal.signal(signal.SIGALRM, signal_handler)
 try:
     printTerm("LST 2.0 EDoS testbed  Copyright (C) 2022\n\n"
               "\tThis program comes with ABSOLUTELY NO WARRANTY.\n\n")
-    subprocess.run("mkdir flows 2>/dev/null", shell=True)
-    archivePreviousPydashArtifacts()
+    setupRunDir()
     preparePydash()
 
     createBridge('br0')
@@ -536,8 +614,8 @@ try:
                               rotateInterval=getattr(cfg, 'PCAP_ROTATE_SECONDS', 60))
     autoscaler.start()
 except Exception as ex:
-    unmakeChanges()
-    convertPcap()
+    printTerm(f"[EDoS] ERRO: {ex}")
+    finishRun()
     raise Exception(str(ex))
 
 _duration = getattr(cfg, 'EXPERIMENT_DURATION', 0)

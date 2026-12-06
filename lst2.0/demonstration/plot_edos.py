@@ -15,15 +15,17 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Brief: Plots the EDoS cost timeline produced by the autoscaler
-# (flows/edos_cost.csv) into a figure showing, over time: the number of active
+# (<pasta da rodada>/edos_cost.csv) into a figure showing, over time: the number of active
 # replicas, the active connections at the load balancer, and the cumulative
 # cost. Makes the "economic" effect of the attack visible for the report.
 #
 # Usage:
 #   pip install matplotlib
-#   python3 plot_edos.py [--csv flows/edos_cost.csv] [--out flows/edos_plot.png]
+#   python3 plot_edos.py [--run-dir rodadas/<rodada>] [--csv ...] [--out ...]
+#   (sem argumentos: usa a rodada mais recente em rodadas/)
 
 import argparse
+import os
 import csv
 import sys
 
@@ -46,10 +48,24 @@ def load(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--csv', default='flows/edos_cost.csv')
-    ap.add_argument('--out', default='flows/edos_plot.png')
+    ap.add_argument('--run-dir', default=None,
+                    help='pasta da rodada (padrão: a mais recente em rodadas/)')
+    ap.add_argument('--csv', default=None, help='padrão: <run-dir>/edos_cost.csv')
+    ap.add_argument('--out', default=None, help='padrão: ao lado do CSV, edos_plot.png')
     ap.add_argument('--show', action='store_true', help='open an interactive window')
     args = ap.parse_args()
+    if args.csv is None:
+        run_dir = args.run_dir
+        if run_dir is None:
+            import edos_rodadas
+            run_dir = edos_rodadas.latest_run_dir()
+            if run_dir is None:
+                sys.exit("[plot] Nenhuma rodada com edos_cost.csv em rodadas/; "
+                         "use --run-dir ou --csv.")
+            print(f"[plot] Usando a rodada mais recente: {run_dir}")
+        args.csv = os.path.join(str(run_dir), 'edos_cost.csv')
+    if args.out is None:
+        args.out = os.path.join(os.path.dirname(os.path.abspath(args.csv)), 'edos_plot.png')
 
     try:
         import matplotlib

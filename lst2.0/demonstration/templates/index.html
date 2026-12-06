@@ -145,6 +145,10 @@
                     <section class="card p-6">
                         <h2 class="font-semibold text-ink-900 flex items-center gap-2 mb-4 pb-3 border-b border-cloud-200">🖧 Topologia</h2>
                         <div class="space-y-4">
+                            <label class="block text-xs text-slate2-700">Nome do experimento
+                                <input v-model="config.EXPERIMENT_NAME" :disabled="isRunning" class="field mt-1 w-full px-3 py-2" placeholder="vazio = modo-teste-Natk-seedS">
+                                <span class="block text-[11px] text-slate2-500 mt-1">Resultados em rodadas/&lt;nome&gt;_&lt;data&gt;_&lt;hora&gt;/</span>
+                            </label>
                             <num-field label="Atacantes" v-model="config.NUM_ATTACKERS" :min="0" :max="152" :disabled="isRunning"></num-field>
                             <num-field label="Réplicas mínimas" v-model="config.MIN_REPLICAS" :min="1" :max="9" :disabled="isRunning"></num-field>
                             <num-field label="Réplicas máximas" v-model="config.MAX_REPLICAS" :min="1" :max="9" :disabled="isRunning"></num-field>
@@ -358,6 +362,7 @@
                     Nenhum resultado carregado. Rode um experimento ou abra uma rodada no Histórico.
                 </div>
                 <template v-else>
+                    <p v-if="current.run_dir" class="text-xs text-slate2-500">📁 Pasta da rodada: <code>{{ current.run_dir }}</code></p>
                     <!-- Headline numbers: what the attack cost, and how -->
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div class="card p-5 md:col-span-1 border-l-4" style="border-left-color:#e34948">
@@ -475,7 +480,7 @@
             <!-- ============ HISTORY VIEW ============ -->
             <div v-show="view==='history'" class="space-y-6 max-w-6xl">
                 <div class="flex items-center justify-between">
-                    <p class="text-sm text-slate2-500">Rodadas salvas automaticamente antes de cada novo experimento.</p>
+                    <p class="text-sm text-slate2-500">Cada rodada fica na sua própria pasta em rodadas/&lt;nome&gt;_&lt;data&gt;_&lt;hora&gt;/.</p>
                     <button @click="loadHistory" class="text-sm text-teal-600 font-semibold hover:underline">↻ Atualizar</button>
                 </div>
 
@@ -487,6 +492,7 @@
                             <tr>
                                 <th class="px-4 py-3 font-medium w-10"></th>
                                 <th class="px-4 py-3 font-medium">Data</th>
+                                <th class="px-4 py-3 font-medium">Experimento</th>
                                 <th class="px-4 py-3 font-medium">Ataque</th>
                                 <th class="px-4 py-3 font-medium text-right">Custo extra</th>
                                 <th class="px-4 py-3 font-medium text-right">Custo final</th>
@@ -500,6 +506,7 @@
                             <tr v-for="r in history" :key="r.file" class="border-t border-cloud-200 hover:bg-cloud-50">
                                 <td class="px-4 py-3"><input type="checkbox" :value="r.file" v-model="compareSel" class="accent-teal-500 w-4 h-4"></td>
                                 <td class="px-4 py-3 font-medium text-ink-900">{{ r.label }}</td>
+                                <td class="px-4 py-3 text-slate2-700">{{ r.name || '—' }}</td>
                                 <td class="px-4 py-3">{{ r.summary ? modeLabel(r.summary.attack_mode) : '—' }}</td>
                                 <td class="px-4 py-3 text-right font-semibold">{{ r.summary ? '+' + r.summary.extra_pct.toFixed(0) + '%' : '—' }}</td>
                                 <td class="px-4 py-3 text-right">{{ r.summary ? r.summary.final_cost.toFixed(4) : '—' }}</td>
@@ -557,7 +564,7 @@
             const logs = ref([]);
             const logBox = ref(null);
             const config = reactive({
-                FLEET: [{ profile: 'mixed', count: 2 }], SEED: 1337,
+                EXPERIMENT_NAME: '', FLEET: [{ profile: 'mixed', count: 2 }], SEED: 1337,
                 NUM_ATTACKERS: 2, MIN_REPLICAS: 1, MAX_REPLICAS: 3,
                 SCALE_UP_CONN: 50, SCALE_DOWN_CONN: 10, TICK_SECONDS: 5,
                 COOLDOWN_SECONDS: 10, WARMUP_SECONDS: 30, DRAIN_TIMEOUT_SECONDS: 30,
@@ -993,7 +1000,8 @@
                     const res = await fetch(`/api/results?file=${encodeURIComponent(file)}`);
                     if (!res.ok) continue;
                     const d = await res.json();
-                    const label = (history.value.find(r => r.file === file) || {}).label || file;
+                    const h = history.value.find(r => r.file === file);
+                    const label = h ? (h.name ? `${h.name} · ${h.label}` : h.label) : file;
                     traces.push({ x: d.time, y: d.costs, name: label, mode: 'lines',
                         line: { color: palette[i % palette.length], width: 2.5 } });
                 }
