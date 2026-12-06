@@ -52,12 +52,8 @@ def printTerm(string: str) -> None:
     subprocess.run(f"echo \"{string}\"", shell=True)
 
 
-def archivePreviousNewArtifacts() -> None:
+def archivePreviousPydashArtifacts() -> None:
     timestamp = time.strftime("%Y%m%d_%H%M%S")
-    previous_hrf = Path(cfg.HRF_EVENTS_PATH)
-    if previous_hrf.is_file() and previous_hrf.stat().st_size:
-        previous_hrf.rename(
-            previous_hrf.with_name(f"hrf_events_{timestamp}.jsonl"))
     for previous in Path("flows").glob("pydash_l*"):
         if previous.is_dir():
             previous.rename(
@@ -104,10 +100,6 @@ def createLoadBalancer() -> None:
     subprocess.run(
         ["docker", "cp", "loadbalancer/lb.py", "lb:/home/lb.py"],
         check=True, capture_output=True, text=True)
-    subprocess.run(
-        ["docker", "cp", "http_request_filtering.py",
-         "lb:/home/http_request_filtering.py"],
-        check=True, capture_output=True, text=True)
 
 
 def startLoadBalancer() -> None:
@@ -116,16 +108,6 @@ def startLoadBalancer() -> None:
         "python3", "/home/lb.py", cfg.lb_vip, str(cfg.TARGET_PORT),
         "/home/backends.txt",
     ]
-    if getattr(cfg, 'HRF_ENABLED', False):
-        args.extend([
-            "--hrf-log", "/home/hrf_events.jsonl",
-            "--hrf-size-bytes", str(cfg.HRF_SIZE_THRESHOLD_BYTES),
-            "--hrf-requests-per-second",
-            str(cfg.HRF_REQUESTS_PER_SECOND_THRESHOLD),
-            "--hrf-window-seconds", str(cfg.HRF_RATE_WINDOW_SECONDS),
-            "--hrf-allowlist", ",".join(cfg.HRF_ALLOWLIST),
-            "--hrf-blocklist", ",".join(cfg.HRF_BLOCKLIST),
-        ])
     command = shlex.join(args) + " > /home/lb.log 2>&1 &"
     result = nodes['lb'].run("bash -c " + shlex.quote(command))
     if result.returncode:
@@ -426,22 +408,7 @@ def collectClientQoS():
             pass  # a client that never wrote a QoS file just has nothing to copy
 
 
-def collectHRFEvents() -> None:
-    if not getattr(cfg, 'HRF_ENABLED', False) or 'lb' not in nodes:
-        return
-    destination = Path(cfg.HRF_EVENTS_PATH)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
-        ["docker", "cp", "lb:/home/hrf_events.jsonl", str(destination)],
-        capture_output=True, text=True)
-    if result.returncode:
-        printTerm(
-            "[LST2.0][EDoS] WARNING: HRF event log unavailable: "
-            + result.stderr.strip())
-
-
 def unmakeChanges():
-    collectHRFEvents()
     collectClientQoS()
     printTerm("[LST2.0][EDoS] Deleting containers")
     if autoscaler is not None:
@@ -543,11 +510,8 @@ try:
     printTerm("LST 2.0 EDoS testbed  Copyright (C) 2022\n\n"
               "\tThis program comes with ABSOLUTELY NO WARRANTY.\n\n")
     subprocess.run("mkdir flows 2>/dev/null", shell=True)
-    archivePreviousNewArtifacts()
+    archivePreviousPydashArtifacts()
     preparePydash()
-    if getattr(cfg, 'HRF_ENABLED', False):
-        Path(cfg.HRF_EVENTS_PATH).parent.mkdir(parents=True, exist_ok=True)
-        Path(cfg.HRF_EVENTS_PATH).write_text('', encoding='utf-8')
 
     createBridge('br0')
     createController('c1', 'br0')

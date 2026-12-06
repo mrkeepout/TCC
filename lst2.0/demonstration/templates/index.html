@@ -200,21 +200,6 @@
                         </div>
                     </section>
 
-                    <!-- HRF -->
-                    <section class="card p-6">
-                        <h2 class="font-semibold text-ink-900 flex items-center gap-2 mb-4 pb-3 border-b border-cloud-200">🛡️ HRF (observação)</h2>
-                        <div class="space-y-3">
-                            <label class="flex items-center gap-2 text-sm text-slate2-700">
-                                <input type="checkbox" v-model="config.HRF_ENABLED" :disabled="isRunning">
-                                Registrar decisões candidatas sem bloquear requisições
-                            </label>
-                            <num-field label="Tamanho para encaminhar à análise (bytes)" v-model="config.HRF_SIZE_THRESHOLD_BYTES" :min="1" :disabled="isRunning"></num-field>
-                            <num-field label="Taxa por origem (requisições/s)" v-model="config.HRF_REQUESTS_PER_SECOND_THRESHOLD" :min="0.1" :step="0.1" :disabled="isRunning"></num-field>
-                            <num-field label="Janela de taxa (s)" v-model="config.HRF_RATE_WINDOW_SECONDS" :min="0.1" :step="0.1" :disabled="isRunning"></num-field>
-                            <p class="text-[11px] text-slate2-500">Os limiares iniciais são parâmetros experimentais, não valores publicados no artigo. IAT é registrado, mas não classifica por falta de regra operacional explícita.</p>
-                        </div>
-                    </section>
-
                     <!-- Autoscaler -->
                     <section class="card p-6">
                         <h2 class="font-semibold text-ink-900 flex items-center gap-2 mb-4 pb-3 border-b border-cloud-200">⚙️ Autoscaler</h2>
@@ -580,9 +565,6 @@
                 ATTACK_MODE: 'yoyo', SLOW_TEST: 'slowloris',
                 SLOW_CONNS: 200, SLOW_RATE: 50, SLOW_INTERVAL: 10,
                 PULSE_ON: 20, PULSE_OFF: 20, EXPERIMENT_DURATION: 0,
-                HRF_ENABLED: false, HRF_SIZE_THRESHOLD_BYTES: 1048576,
-                HRF_REQUESTS_PER_SECOND_THRESHOLD: 20,
-                HRF_RATE_WINDOW_SECONDS: 1,
                 PYDASH_SOURCE_DIR: '',
                 PYDASH_MEDIA_DIR: '', PYDASH_MPD_FILE: 'manifest.mpd',
                 PYDASH_MEDIA_URL_PATH: 'dash',

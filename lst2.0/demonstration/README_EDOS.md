@@ -48,9 +48,6 @@ o LST não tinha nativamente e que foram implementados aqui:
 - **`l1..lM`** — clientes legítimos (tráfego HTTP benigno de fundo).
 - **`a1..aN`** — atacantes, dirigindo o **slowhttptest**.
 - **autoscaler** — processo no host que mede a carga e escala o pool.
-- **HRF (shadow)** — observador HTTP no ingresso do `lb`; registra o que seria
-  encaminhado ao Request Analyzer e possíveis bloqueios, sem interferir no tráfego.
-  **Desligado por padrão** (`HRF_ENABLED = False`).
 
 ## Por que o sinal de scaling é "conexões", não CPU
 
@@ -84,7 +81,6 @@ Selecionáveis em `edos_config.py` via `ATTACK_MODE`:
 | [`loadbalancer/lb.py`](loadbalancer/lb.py) | Proxy TCP round-robin com backends recarregados dinamicamente |
 | [`edos_attack/edos_attacker.py`](edos_attack/edos_attacker.py) | Wrapper do slowhttptest (modos `sustained`/`yoyo`) |
 | [`client_profiles.py`](client_profiles.py) | Framework de clientes benignos configuráveis (perfis `browsing`/`mailing`/`printing` no motor SURGE) |
-| [`http_request_filtering.py`](http_request_filtering.py) | Regras HRF em modo observacional e parser incremental de HTTP/1.x |
 | [`pydash_runner.py`](pydash_runner.py) | Executa o pyDash local e coleta eventos de buffer, throughput e QoE |
 | [`legit_client.py`](legit_client.py) | Gerador benigno ingênuo (single-rate) — **substituído** por `client_profiles.py`, mantido só para referência |
 
@@ -97,39 +93,6 @@ Selecionáveis em `edos_config.py` via `ATTACK_MODE`:
   atacantes instalarem o `slowhttptest` em runtime).
 
 > Não roda sem root. Em WSL2 funciona desde que o Docker esteja ativo.
-
-### HRF (HTTP Request Filtering) em modo observacional
-
-> **Desligado por padrão.** Para ligar, defina `HRF_ENABLED = True` em
-> `edos_config.py` (ou marque a opção na GUI).
-
-O HRF segue o fluxo de Rao et al. (2019): o Request Filter consulta as listas
-allow/block; usuários permitidos passam pelo Network Analyzer, onde requisições
-grandes são escaladas ao Request Analyzer; usuários desconhecidos seguem ao
-Request Analyzer; e este avalia a taxa por IP. A descrição operacional do artigo
-não especifica limiares portáveis e não define claramente como o IAT participa
-da decisão. Assim, a implementação:
-
-- observa os pedidos HTTP/1.x em texto claro na entrada cliente→`lb` e preserva
-  o IP de origem antes do proxy TCP;
-- grava requisição, tamanho observado/declarado, classe de origem, taxa e IAT
-  em `flows/hrf_events.jsonl`;
-- registra o resultado hipotético em `decision` (`forward` / `would_block`),
-  mas **nunca descarta ou modifica pedidos**;
-- trata tamanho acima do limite como encaminhamento para análise, não como
-  classificação automática de ataque; IAT é telemetria, não regra de decisão.
-
-Parâmetros iniciais em `edos_config.py` (`HRF_SIZE_THRESHOLD_BYTES=1048576`,
-`HRF_REQUESTS_PER_SECOND_THRESHOLD=20`, janela de 1 s) são **valores
-experimentais do testbed, não números do artigo**. Devem ser calibrados com
-rodadas benignas, inclusive o perfil pyDash, e registrados no manifesto do run.
-A allowlist inicial cobre `.51–.99`; a blocklist começa vazia. HTTP chunked é
-observado com tamanho não determinado; HTTPS/TLS não é inspecionado.
-
-> **Limitação:** a allowlist padrão (`.51–.99`) coincide com a faixa de IP usada
-> como rótulo benigno (ground truth). Portanto, as métricas HRF calculadas nessa
-> configuração são um **limite superior otimista**: a allowlist funciona como um
-> oráculo. A avaliação do HRF sem esse oráculo ainda está pendente.
 
 ### Usuário pyDash
 
@@ -214,9 +177,7 @@ O resumo (`pydash_qoe.json`) contém se a reprodução foi completa
 (`completed`), número de pausas e tempo total/médio parado, segmentos baixados,
 amostras de buffer (em segmentos) e throughput. A GUI mostra esses valores no
 card **QoE do streaming (pyDash)** dos resultados.
-Esses resultados devem ser analisados junto da QoS HTTP dos demais perfis e do
-`flows/hrf_events.jsonl`; as taxas HRF precisam de calibração com a distribuição
-de pedidos DASH real.
+Esses resultados devem ser analisados junto da QoS HTTP dos demais perfis.
 
 ## Como executar
 
@@ -275,9 +236,6 @@ Ele recomenda `SCALE_UP_CONN = ponto de saturação × SCALE_TARGET_UTIL` (padr�
 | `PYDASH_MEDIA_URL_PATH` | Caminho em que os assets DASH são servidos nas réplicas |
 | `PYDASH_R2A_ALGORITHM` | Algoritmo ABR do pyDash: `R2A_AverageThroughput` (padrão, adaptativo), `R2AFixed`, `R2ARandom` |
 | `PYDASH_TRAFFIC_SHAPING` | Emulação de rede interna do pyDash; padrão `False` (só a rede do testbed limita o player) |
-| `HRF_ENABLED` | Ativa o registro HRF passivo no proxy de entrada (sem bloquear tráfego); padrão `False` |
-| `HRF_SIZE_THRESHOLD_BYTES` | Tamanho declarado/observado que encaminha pedido à análise HRF |
-| `HRF_REQUESTS_PER_SECOND_THRESHOLD` / `HRF_RATE_WINDOW_SECONDS` | Limite experimental por IP e janela móvel, não fornecidos pelo artigo |
 | `SEED` | Semente única do run, propagada aos clientes (reprodutibilidade) |
 | `NUM_CLIENTS` / `NUM_ATTACKERS` | Nº de atacantes; `NUM_CLIENTS` é fallback se `FLEET` estiver vazia |
 | `PCAP_ROTATE_SECONDS` | Intervalo de rotação do pcap (maior ⇒ corta menos conexões slow) |
@@ -312,13 +270,6 @@ WARMUP=30s, DRAIN=30s, PULSE_ON=60s, PULSE_OFF=60s, EXPERIMENT_DURATION=360s` (3
   status HTTP e sucesso/erro), copiado para fora do container **antes** do
   teardown. É a dimensão de disponibilidade: o dano colateral do ataque sobre o
   usuário legítimo.
-- **`flows/hrf_events.jsonl`** — observações e decisões candidatas do HRF em
-  shadow mode, sem bloqueio; inclui IAT e razões de encaminhamento.
-- `edos_metrics.py` inclui precisão, recall e taxa de falso positivo HRF usando
-  as faixas IP do testbed como ground truth de avaliação. A allowlist HRF padrão
-  (`HRF_ALLOWLIST`, `.51–.99`) coincide com a faixa benigna usada como rótulo,
-  então essas métricas, nesse modo, são um **limite superior otimista**; a
-  avaliação sem esse oráculo está pendente.
 - **`flows/pydash_lN/`** — logs, eventos CSV, resumo de QoE e figuras de cada
   cliente pyDash.
 - **`flows/edos_metrics.json`** — métricas derivadas (rode `python3 edos_metrics.py`

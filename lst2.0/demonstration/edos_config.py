@@ -270,22 +270,6 @@ TARGET_PORT = 80
 # CICFlowMeter to mis-direction), complementing the flip-robust labelling.
 PCAP_ROTATE_SECONDS = 300
 
-# --- Passive HRF observation at the HTTP ingress ----------------------------
-# HRF observes cleartext HTTP/1.x at the client-facing TCP proxy. It records
-# decisions to flows/hrf_events.jsonl but never drops or changes requests.
-# DISABLED by default; set HRF_ENABLED = True (or tick it in the GUI) to record.
-# NOTE: the default HRF_ALLOWLIST (.51-.99) is the same range used as the benign
-# ground-truth label, so HRF metrics computed with it are an optimistic upper
-# bound (the allowlist acts as an oracle). An evaluation without that oracle is
-# still pending.
-HRF_ENABLED = False
-HRF_SIZE_THRESHOLD_BYTES = 1048576
-HRF_REQUESTS_PER_SECOND_THRESHOLD = 20.0
-HRF_RATE_WINDOW_SECONDS = 1.0
-HRF_ALLOWLIST = [subnet + str(i) + '/32' for i in range(51, 100)]
-HRF_BLOCKLIST = []
-HRF_EVENTS_PATH = 'flows/hrf_events.jsonl'
-
 # --- Health check (abort early instead of capturing an empty run) ---
 HEALTHCHECK_RETRIES = 12
 HEALTHCHECK_INTERVAL = 3   # seconds between attempts
