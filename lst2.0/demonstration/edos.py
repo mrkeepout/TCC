@@ -440,7 +440,9 @@ def collectContainerLogs():
     wanted = {'lb': ['lb.log']}
     for name in nodes:
         if name.startswith('a'):
-            wanted[name] = ['attacker.log']
+            # slowhttptest.log says why each run ended (needed to explain the
+            # gaps between relaunches inside an ON pulse).
+            wanted[name] = ['attacker.log', 'slowhttptest.log']
         elif name.startswith('l') and name not in PYDASH_CLIENTS:
             wanted[name] = ['client.log']
     for name, files in wanted.items():

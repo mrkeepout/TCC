@@ -51,9 +51,10 @@ DRAINING = 'draining'  # billed, out of the pool, finishing in-flight connection
 
 
 class Replica:
-    def __init__(self, index, node, now):
+    def __init__(self, index, node, now, ip=None):
         self.index = index
         self.node = node
+        self.ip = ip
         self.state = WARMING
         self.start = now         # billing start (provisioning)
         self.state_since = now   # when it entered the current state
@@ -73,6 +74,7 @@ class Autoscaler(threading.Thread):
         self._running = True
         self._replicas = []        # all live replicas (any state), provisioning order
         self._next_index = 0
+        self._last_slot = 0        # last web IP slot handed out (cycles)
         self._last_action = 0.0
         self._low_streak = 0       # consecutive low samples (scale-down debounce)
         # Rate baselines for the LCU model.
@@ -95,7 +97,7 @@ class Autoscaler(threading.Thread):
         self._next_index += 1
         i = self._next_index
         name = f"w{i}"
-        ip = cfg.web_ip(i)
+        ip = cfg.web_ip(self._take_slot())
         now = time.time()
         node = Host(name)
         if getattr(cfg, 'PYDASH_ENABLED', False):
@@ -116,7 +118,7 @@ class Autoscaler(threading.Thread):
         node.connect(self._bridge)
         node.setIp(ip, cfg.mask, self._bridge)
         node.setDefaultGateway(cfg.gateway, self._bridge)
-        r = Replica(i, node, now)
+        r = Replica(i, node, now, ip)
         if immediate:
             # Baseline pool: the service was already warm before the attack.
             r.state = ACTIVE
@@ -128,6 +130,22 @@ class Autoscaler(threading.Thread):
         self._replicas.append(r)
         self.scale_up_events += 1
         self._sync_backends()
+
+    def _take_slot(self):
+        # Replica names grow forever (w10, w11, ...) but IPs come from a fixed
+        # block. Before, the IP followed the name, so from w10 on the replicas
+        # left .21-.29: their LB<->replica hops escaped de-duplication (thousands
+        # of unlabelled flows in final_report.csv) and w31 would have taken l1's
+        # address. Cycle through the slots, skipping live ones, so a freed IP is
+        # reused as late as possible (stale ARP entries long gone).
+        used = {r.ip for r in self._replicas}
+        slots = cfg.WEB_IP_SLOTS
+        for step in range(1, slots + 1):
+            slot = (self._last_slot + step - 1) % slots + 1
+            if cfg.web_ip(slot) not in used:
+                self._last_slot = slot
+                return slot
+        raise RuntimeError(f"all {slots} web IP slots are in use")
 
     def _decommission(self):
         # Pick which replica to give up (guard against dropping below MIN is in
@@ -182,7 +200,7 @@ class Autoscaler(threading.Thread):
 
     def _sync_backends(self):
         # Only ACTIVE replicas carry traffic (warming/draining are out of pool).
-        lines = [f"{cfg.web_ip(r.index)}:{cfg.TARGET_PORT}"
+        lines = [f"{r.ip}:{cfg.TARGET_PORT}"
                  for r in self._replicas if r.state == ACTIVE]
         with open(LB_BACKENDS_LOCAL, 'w') as f:
             f.write('\n'.join(lines) + '\n')

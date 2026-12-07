@@ -37,8 +37,17 @@ controller_port = 6653
 lb_vip = subnet + '10'          # single virtual IP that clients/attackers hit
 
 
+# Web replicas occupy .21 .. .50 (slot 1 -> .21), the whole block below the
+# benign clients (.51+). The autoscaler names replicas w1, w2, ... forever, but
+# reuses these IP slots, cycling through them, so a long run never spills into
+# the client range (w31 used to land on .51 = l1's address).
+WEB_IP_SLOTS = 30
+
+
 def web_ip(i: int) -> str:
-    # Web replicas occupy .21 .. .29 (w1 -> .21)
+    # i is an IP slot in 1..WEB_IP_SLOTS (w1 -> .21)
+    if not 1 <= i <= WEB_IP_SLOTS:
+        raise ValueError(f"web IP slot {i} outside 1..{WEB_IP_SLOTS}")
     return subnet + str(20 + i)
 
 

@@ -38,7 +38,7 @@ from typing import List, Tuple
 # superset of the configured fleet sizes so it stays valid as they grow: the
 # fleets have no fixed cap, so each range spans its whole collision-free block.
 LB_OCTET = 10
-BACKEND_OCTETS = range(21, 30)    # web replicas w1..w9
+BACKEND_OCTETS = range(21, 51)    # web replica IP slots (.21-.50)
 CLIENT_OCTETS = range(51, 100)    # benign clients l1..l49 (.51-.99)
 ATTACKER_OCTETS = range(103, 255)  # external attackers a1..a152 (.103-.254)
 
