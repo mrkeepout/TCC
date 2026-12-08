@@ -156,3 +156,277 @@ def process_rows(header: str, data_lines: List[str]) -> Tuple[str, List[str], di
         stats['kept'] += 1
 
     return out_header, kept, stats
+
+
+# --- Connection consolidation (audit D1) -----------------------------------
+# CICFlowMeter splits one TCP connection into several rows: the main flow, an
+# "inverted" fragment (Src/Dst swapped, often with a NEGATIVE Flow Duration)
+# and 1-packet FIN/ACK fragments emitted after it closed the flow. In the 21h39
+# run that made 35,931 rows for ~10k connections. final_report.csv is kept as is
+# (it is the flow-level dataset); consolidate_rows() builds a connection-level
+# view next to it (final_report_conn.csv).
+#
+# Grouping key: the normalized 5-tuple (sorted endpoints + protocol). The same
+# tuple can be a NEW connection when a client port is reused, so inside a group,
+# ordered by start time, a fragment opens a new connection when
+#   * it carries a SYN and starts more than CONN_SYN_GAP_S after the current
+#     connection ended (a SYN that close is a duplicate/retransmission), or
+#   * it starts more than CONN_MAX_GAP_S after the current connection ended.
+# On the 21h39 run, continuation fragments without SYN never start more than
+# 60 s after the previous one, and new SYNs on a reused tuple start >= 30 s after.
+#
+# Time: CICFlowMeter's Timestamp column is the flow start in the converter
+# container's clock, which is UTC (the 21h39 run: local 21:41 -03:00 is written
+# "07/12/2026 12:41:00 AM"), with 1 s resolution. The output carries the epoch
+# explicitly ("Start Epoch (s)", timezone-free) next to "Start Time (UTC)".
+# Because of the 1 s resolution, a merged duration is accurate to ~1 s; it is
+# never shorter than the longest positive fragment duration.
+
+import csv as _csv
+from datetime import datetime as _dt, timezone as _tz
+from statistics import median as _median
+
+CIC_TS_FORMAT = '%d/%m/%Y %I:%M:%S %p'
+CONN_SYN_GAP_S = 2.0
+CONN_MAX_GAP_S = 120.0
+
+CONN_HEADER = [
+    'Conn ID', 'Client IP', 'Client Port', 'Server IP', 'Server Port',
+    'Protocol', 'Start Time (UTC)', 'Start Epoch (s)', 'End Epoch (s)',
+    'Duration (us)', 'Fwd Packets (client->server)',
+    'Bwd Packets (server->client)', 'Fwd Bytes (client->server)',
+    'Bwd Bytes (server->client)', 'SYN Flag Count', 'FIN Flag Count',
+    'RST Flag Count', 'Fragments', 'Negative Duration Fragments', 'Label']
+
+_LABEL_RANK = {LABEL_ATTACK: 3, LABEL_BENIGN: 2, LABEL_UNKNOWN: 1}
+
+
+def cic_timestamp_to_epoch(text: str, utc_offset_s: float = 0.0):
+    """CICFlowMeter 'Timestamp' (dd/mm/yyyy hh:mm:ss AM/PM, converter clock =
+    UTC) -> epoch seconds. utc_offset_s is the converter clock's offset from UTC
+    (0 for the testbed). Returns None if it does not parse."""
+    text = (text or '').strip()
+    for fmt in (CIC_TS_FORMAT, '%d/%m/%Y %H:%M:%S', '%Y-%m-%d %H:%M:%S'):
+        try:
+            t = _dt.strptime(text, fmt).replace(tzinfo=_tz.utc).timestamp()
+            return t - utc_offset_s
+        except ValueError:
+            continue
+    return None
+
+
+def _norm(name: str) -> str:
+    return ''.join(c for c in name.lower() if c.isalnum())
+
+
+def _find_col(header, *candidates):
+    """Index of the first header matching one of the candidate names, compared
+    without case/spaces/punctuation (CICFlowMeter versions differ slightly, e.g.
+    'Total Fwd Packet' vs 'Total Fwd Packets'). None if absent."""
+    normed = [_norm(h) for h in header]
+    for cand in candidates:
+        c = _norm(cand)
+        for i, h in enumerate(normed):
+            if h == c or h == c + 's' or h + 's' == c:
+                return i
+    return None
+
+
+def _num(cols, i, default=0.0):
+    if i is None or i >= len(cols):
+        return default
+    try:
+        return float(cols[i])
+    except ValueError:
+        return default
+
+
+def _server_side(a, b):
+    """Which endpoint ((ip, port), ...) is the server: the LB VIP if present,
+    else the lower port."""
+    if _last_octet(a[0]) == LB_OCTET:
+        return a, b
+    if _last_octet(b[0]) == LB_OCTET:
+        return b, a
+    try:
+        return (a, b) if int(a[1]) <= int(b[1]) else (b, a)
+    except ValueError:
+        return b, a
+
+
+def consolidate_rows(header: List[str], rows: List[List[str]],
+                     utc_offset_s: float = 0.0,
+                     syn_gap_s: float = CONN_SYN_GAP_S,
+                     max_gap_s: float = CONN_MAX_GAP_S):
+    """Merge CICFlowMeter fragments into connections.
+
+    header: list of column names; rows: lists of values (as read by csv).
+    Returns (CONN_HEADER, out_rows, stats). Packets/bytes/flags are summed (and
+    oriented client->server), start = min start, end = max end, duration
+    recomputed, label = strongest of the fragments (attack > benign > unknown).
+    """
+    ix = {
+        'src': _find_col(header, 'Src IP', 'Source IP'),
+        'sport': _find_col(header, 'Src Port', 'Source Port'),
+        'dst': _find_col(header, 'Dst IP', 'Destination IP'),
+        'dport': _find_col(header, 'Dst Port', 'Destination Port'),
+        'proto': _find_col(header, 'Protocol'),
+        'ts': _find_col(header, 'Timestamp'),
+        'dur': _find_col(header, 'Flow Duration'),
+        'fpk': _find_col(header, 'Total Fwd Packet', 'Tot Fwd Pkts'),
+        'bpk': _find_col(header, 'Total Bwd packets', 'Tot Bwd Pkts'),
+        'fby': _find_col(header, 'Total Length of Fwd Packet', 'TotLen Fwd Pkts'),
+        'bby': _find_col(header, 'Total Length of Bwd Packet', 'TotLen Bwd Pkts'),
+        'syn': _find_col(header, 'SYN Flag Count', 'SYN Flag Cnt'),
+        'fin': _find_col(header, 'FIN Flag Count', 'FIN Flag Cnt'),
+        'rst': _find_col(header, 'RST Flag Count', 'RST Flag Cnt'),
+        'label': _find_col(header, COL_LABEL),
+    }
+    required = ('src', 'sport', 'dst', 'dport', 'proto', 'ts')
+    missing = [k for k in required if ix[k] is None]
+    if missing:
+        raise ValueError(f"final_report header lacks columns: {missing}")
+    need = max(ix[k] for k in required)
+
+    stats = {'rows_in': 0, 'rows_unparsed': 0, 'negative_duration_rows_in': 0,
+             'dropped_internal': 0,
+             'tuples': 0, 'connections': 0, 'port_reuse_splits': 0,
+             'negative_duration_conns_out': 0, 'labels_in': {}, 'labels_out': {}}
+    groups = {}
+    for cols in rows:
+        if not cols or all(not c.strip() for c in cols):
+            continue
+        stats['rows_in'] += 1
+        label = (cols[ix['label']].strip() if ix['label'] is not None
+                 and ix['label'] < len(cols) else '') or LABEL_UNKNOWN
+        stats['labels_in'][label] = stats['labels_in'].get(label, 0) + 1
+        start = cic_timestamp_to_epoch(cols[ix['ts']], utc_offset_s) \
+            if len(cols) > need else None
+        if start is None:
+            stats['rows_unparsed'] += 1
+            continue
+        dur = _num(cols, ix['dur'])
+        if dur < 0:
+            stats['negative_duration_rows_in'] += 1
+        a = (cols[ix['src']].strip(), cols[ix['sport']].strip())
+        b = (cols[ix['dst']].strip(), cols[ix['dport']].strip())
+        if is_internal_hop(a[0], b[0]):
+            # Runs labelled before the backend range was widened to .21-.50
+            # (commit 5be0bdd) still hold LB<->replica hops: drop them here too.
+            stats['dropped_internal'] += 1
+            continue
+        proto = cols[ix['proto']].strip()
+        key = (min(a, b), max(a, b), proto)
+        groups.setdefault(key, []).append({
+            'start': start, 'end': start + max(dur, 0.0) / 1e6,
+            'dur': dur, 'src': a,
+            'fpk': _num(cols, ix['fpk']), 'bpk': _num(cols, ix['bpk']),
+            'fby': _num(cols, ix['fby']), 'bby': _num(cols, ix['bby']),
+            'syn': _num(cols, ix['syn']), 'fin': _num(cols, ix['fin']),
+            'rst': _num(cols, ix['rst']), 'label': label})
+    stats['tuples'] = len(groups)
+
+    conns = []
+    for (e1, e2, proto), frags in groups.items():
+        server, client = _server_side(e1, e2)
+        frags.sort(key=lambda f: (f['start'], f['end']))
+        cur = None
+        n_in_tuple = 0
+        for f in frags:
+            if cur is not None:
+                gap = f['start'] - cur['end']
+                new = (f['syn'] > 0 and gap > syn_gap_s) or gap > max_gap_s
+                if new:
+                    stats['port_reuse_splits'] += 1
+            if cur is None or new:
+                n_in_tuple += 1
+                cur = {'client': client, 'server': server, 'proto': proto,
+                       'n': n_in_tuple, 'start': f['start'], 'end': f['end'],
+                       'maxdur': 0.0, 'fpk': 0.0, 'bpk': 0.0, 'fby': 0.0,
+                       'bby': 0.0, 'syn': 0.0, 'fin': 0.0, 'rst': 0.0,
+                       'frags': 0, 'neg': 0, 'label': f['label']}
+                conns.append(cur)
+            # Orient the fragment client->server before summing.
+            fwd_is_client = f['src'] == client
+            cur['fpk'] += f['fpk'] if fwd_is_client else f['bpk']
+            cur['bpk'] += f['bpk'] if fwd_is_client else f['fpk']
+            cur['fby'] += f['fby'] if fwd_is_client else f['bby']
+            cur['bby'] += f['bby'] if fwd_is_client else f['fby']
+            for k in ('syn', 'fin', 'rst'):
+                cur[k] += f[k]
+            cur['start'] = min(cur['start'], f['start'])
+            cur['end'] = max(cur['end'], f['end'])
+            cur['maxdur'] = max(cur['maxdur'], f['dur'])
+            cur['frags'] += 1
+            cur['neg'] += 1 if f['dur'] < 0 else 0
+            if _LABEL_RANK.get(f['label'], 0) > _LABEL_RANK.get(cur['label'], 0):
+                cur['label'] = f['label']
+
+    conns.sort(key=lambda c: (c['start'], c['client'], c['server']))
+    out = []
+    syn_tcp = []
+    for c in conns:
+        dur_us = max(int(round((c['end'] - c['start']) * 1e6)),
+                     int(c['maxdur']))
+        if dur_us < 0:
+            stats['negative_duration_conns_out'] += 1
+        stats['labels_out'][c['label']] = stats['labels_out'].get(c['label'], 0) + 1
+        if c['proto'] == '6':
+            syn_tcp.append(c['syn'])
+        cid = (f"{c['client'][0]}-{c['client'][1]}-{c['server'][0]}-"
+               f"{c['server'][1]}-{c['proto']}-{c['n']}")
+        out.append([
+            cid, c['client'][0], c['client'][1], c['server'][0], c['server'][1],
+            c['proto'],
+            _dt.fromtimestamp(c['start'], _tz.utc).strftime('%Y-%m-%d %H:%M:%S'),
+            f"{c['start']:.0f}", f"{c['end']:.6f}", str(dur_us),
+            f"{c['fpk']:.0f}", f"{c['bpk']:.0f}", f"{c['fby']:.0f}",
+            f"{c['bby']:.0f}", f"{c['syn']:.0f}", f"{c['fin']:.0f}",
+            f"{c['rst']:.0f}", str(c['frags']), str(c['neg']), c['label']])
+    stats['connections'] = len(out)
+    # Diagnostic: an intact TCP handshake has 2 SYN-flagged packets (SYN,
+    # SYN-ACK). A median of 4 means every packet was captured twice (e.g. on
+    # the client's and on the LB's switch port), so packet/byte totals of the
+    # dataset are doubled.
+    stats['median_syn_per_tcp_conn'] = _median(syn_tcp) if syn_tcp else None
+    return list(CONN_HEADER), out, stats
+
+
+def consolidate_file(in_path: str, out_path: str = None,
+                     utc_offset_s: float = 0.0) -> dict:
+    """Read final_report.csv, write the connection-level CSV (default:
+    final_report_conn.csv next to it; the input is not modified)."""
+    import os
+    if out_path is None:
+        out_path = os.path.join(os.path.dirname(os.path.abspath(in_path)),
+                                'final_report_conn.csv')
+    with open(in_path, newline='') as f:
+        reader = _csv.reader(f)
+        header = next(reader)
+        rows = [r for r in reader if r and not r[0].startswith('Flow ID')]
+    out_header, out_rows, stats = consolidate_rows(header, rows, utc_offset_s)
+    with open(out_path, 'w', newline='') as f:
+        w = _csv.writer(f, lineterminator='\n')
+        w.writerow(out_header)
+        w.writerows(out_rows)
+    stats['out_path'] = out_path
+    return stats
+
+
+def _main(argv=None):
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(
+        description='Consolidate CICFlowMeter fragments of final_report.csv '
+                    'into one row per connection (final_report_conn.csv).')
+    ap.add_argument('final_report')
+    ap.add_argument('--out', default=None)
+    ap.add_argument('--utc-offset-s', type=float, default=0.0,
+                    help="offset of the CICFlowMeter clock from UTC (default 0)")
+    a = ap.parse_args(argv)
+    stats = consolidate_file(a.final_report, a.out, a.utc_offset_s)
+    print(json.dumps(stats, indent=2))
+
+
+if __name__ == '__main__':
+    _main()
