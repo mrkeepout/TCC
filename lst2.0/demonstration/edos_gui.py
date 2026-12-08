@@ -85,7 +85,8 @@ def run_experiment(config_data):
         # Nota: Assume que o Flask foi iniciado com sudo, ou que o usuário tem sudo sem senha.
         # Já como root, roda o edos.py direto: com sudo no meio, o SIGINT do botão
         # "parar" vai para o sudo, que não o repassa ao edos.py (ele roda num pty próprio).
-        cmd = ["python3", "-u", str(EDOS_SCRIPT)]
+        # --gui-overrides: only a run started here applies .edos_overrides.py.
+        cmd = ["python3", "-u", str(EDOS_SCRIPT), "--gui-overrides"]
         if os.geteuid() != 0:
             cmd = ["sudo"] + cmd
             log_queue.put(">>> [GUI] Aviso: GUI sem root; o botão de parar pode não funcionar. "
@@ -143,7 +144,7 @@ def run_benchmark(config_data):
         f.write(override)
     log_queue.put(">>> [GUI] Iniciando benchmark de capacidade da réplica...\n")
     try:
-        cmd = ["python3", "-u", str(BENCHMARK_SCRIPT)]
+        cmd = ["python3", "-u", str(BENCHMARK_SCRIPT), "--gui-overrides"]
         if os.geteuid() != 0:
             cmd = ["sudo"] + cmd
             log_queue.put(">>> [GUI] Aviso: GUI sem root; inicie com 'sudo python3 edos_gui.py'.\n")
@@ -220,10 +221,20 @@ def get_defaults():
         'SCALE_UP_CONN': getattr(edos_config, 'SCALE_UP_CONN', 50),
         'SCALE_DOWN_CONN': getattr(edos_config, 'SCALE_DOWN_CONN', 10),
         'TICK_SECONDS': getattr(edos_config, 'TICK_SECONDS', 5),
-        'COOLDOWN_SECONDS': getattr(edos_config, 'COOLDOWN_SECONDS', 10),
-        # Phase 2 realism.
-        'WARMUP_SECONDS': getattr(edos_config, 'WARMUP_SECONDS', 30),
-        'DRAIN_TIMEOUT_SECONDS': getattr(edos_config, 'DRAIN_TIMEOUT_SECONDS', 30),
+        'COOLDOWN_SECONDS': getattr(edos_config, 'COOLDOWN_SECONDS', 300),
+        # EC2 Auto Scaling + NLB semantics (sources in edos_config.AUTOSCALER_SOURCES).
+        'WARMUP_SECONDS': getattr(edos_config, 'WARMUP_SECONDS', 0),
+        'DRAIN_TIMEOUT_SECONDS': getattr(edos_config, 'DRAIN_TIMEOUT_SECONDS', 300),
+        'METRIC_PERIOD_S': getattr(edos_config, 'METRIC_PERIOD_S', 60),
+        'SCALE_OUT_EVAL_PERIODS': getattr(edos_config, 'SCALE_OUT_EVAL_PERIODS', 3),
+        'SCALE_DOWN_STABILIZATION_S': getattr(edos_config, 'SCALE_DOWN_STABILIZATION_S', 900),
+        'HC_INTERVAL_S': getattr(edos_config, 'HC_INTERVAL_S', 30),
+        'HC_HEALTHY_THRESHOLD': getattr(edos_config, 'HC_HEALTHY_THRESHOLD', 5),
+        'MAX_COUNTS_DRAINING': getattr(edos_config, 'MAX_COUNTS_DRAINING', False),
+        'DRAIN_EARLY_ON_ZERO_CONNS': getattr(edos_config, 'DRAIN_EARLY_ON_ZERO_CONNS', False),
+        'TERMINATION_POLICY': getattr(edos_config, 'TERMINATION_POLICY', 'Default'),
+        'CLIENT_BW_MBIT': getattr(edos_config, 'CLIENT_BW_MBIT', 120),
+        'PYDASH_MAX_BUFFER_S': getattr(edos_config, 'PYDASH_MAX_BUFFER_S', 20),
         'PRICING': getattr(edos_config, 'PRICING', {}),
         'PRICING_CLOUD': getattr(edos_config, 'PRICING_CLOUD', 'aws'),
         'PRICING_PROFILES': getattr(edos_config, 'PRICING_PROFILES', {}),
@@ -232,8 +243,8 @@ def get_defaults():
         'SLOW_CONNS': getattr(edos_config, 'SLOW_CONNS', 200),
         'SLOW_RATE': getattr(edos_config, 'SLOW_RATE', 50),
         'SLOW_INTERVAL': getattr(edos_config, 'SLOW_INTERVAL', 10),
-        'PULSE_ON': getattr(edos_config, 'PULSE_ON', 20),
-        'PULSE_OFF': getattr(edos_config, 'PULSE_OFF', 20),
+        'PULSE_ON': getattr(edos_config, 'PULSE_ON', 720),
+        'PULSE_OFF': getattr(edos_config, 'PULSE_OFF', 1620),
         'EXPERIMENT_DURATION': getattr(edos_config, 'EXPERIMENT_DURATION', 0),
         'PYDASH_SOURCE_DIR': getattr(
             edos_config, 'PYDASH_SOURCE_DIR', ''),

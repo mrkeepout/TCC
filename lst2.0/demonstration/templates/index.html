@@ -211,9 +211,15 @@
                             <num-field label="Scale-up (conns/rep)" v-model="config.SCALE_UP_CONN" :min="1" :max="300" :disabled="isRunning"></num-field>
                             <num-field label="Scale-down (conns/rep)" v-model="config.SCALE_DOWN_CONN" :min="1" :max="100" :disabled="isRunning"></num-field>
                             <num-field label="Tick de amostragem (s)" v-model="config.TICK_SECONDS" :min="1" :max="60" :disabled="isRunning"></num-field>
-                            <num-field label="Cooldown (s)" v-model="config.COOLDOWN_SECONDS" :min="1" :max="120" :disabled="isRunning"></num-field>
-                            <num-field label="Warmup da réplica (s)" v-model="config.WARMUP_SECONDS" :min="0" :max="120" :step="5" :disabled="isRunning"></num-field>
-                            <num-field label="Draining no scale-down (s)" v-model="config.DRAIN_TIMEOUT_SECONDS" :min="0" :max="120" :step="5" :disabled="isRunning"></num-field>
+                            <num-field label="Período da métrica (s)" v-model="config.METRIC_PERIOD_S" :min="10" :max="300" :step="10" :disabled="isRunning"></num-field>
+                            <num-field label="Scale-out: períodos seguidos" v-model="config.SCALE_OUT_EVAL_PERIODS" :min="1" :max="30" :disabled="isRunning"></num-field>
+                            <num-field label="Scale-in: janela (s)" v-model="config.SCALE_DOWN_STABILIZATION_S" :min="60" :max="3600" :step="60" :disabled="isRunning"></num-field>
+                            <num-field label="Cooldown (s)" v-model="config.COOLDOWN_SECONDS" :min="0" :max="3600" :disabled="isRunning"></num-field>
+                            <num-field label="Boot extra da réplica (s)" v-model="config.WARMUP_SECONDS" :min="0" :max="600" :step="5" :disabled="isRunning"></num-field>
+                            <num-field label="Health check: intervalo (s)" v-model="config.HC_INTERVAL_S" :min="5" :max="300" :disabled="isRunning"></num-field>
+                            <num-field label="Health check: sucessos seguidos" v-model="config.HC_HEALTHY_THRESHOLD" :min="2" :max="10" :disabled="isRunning"></num-field>
+                            <num-field label="Deregistration delay (s)" v-model="config.DRAIN_TIMEOUT_SECONDS" :min="0" :max="3600" :step="10" :disabled="isRunning"></num-field>
+                            <p class="text-[11px] text-slate2-500">Padrões da AWS (EC2 Auto Scaling + NLB). Fontes em edos_config.AUTOSCALER_SOURCES; valor diferente do padrão é fator experimental declarado.</p>
 
                             <div class="pt-3 mt-1 border-t border-cloud-200">
                                 <button @click="runBenchmark" :disabled="isRunning"
@@ -259,8 +265,8 @@
                                 </select>
                             </div>
                             <num-field label="Conexões / origem" v-model="config.SLOW_CONNS" :min="1" :max="1000" :step="10" :disabled="isRunning"></num-field>
-                            <num-field label="Pulso ativo (s)" v-model="config.PULSE_ON" :min="1" :max="180" :disabled="config.ATTACK_MODE!=='yoyo' || isRunning"></num-field>
-                            <num-field label="Pulso ocioso (s)" v-model="config.PULSE_OFF" :min="1" :max="180" :disabled="config.ATTACK_MODE!=='yoyo' || isRunning"></num-field>
+                            <num-field label="Pulso ativo (s)" v-model="config.PULSE_ON" :min="1" :max="7200" :disabled="config.ATTACK_MODE!=='yoyo' || isRunning"></num-field>
+                            <num-field label="Pulso ocioso (s)" v-model="config.PULSE_OFF" :min="1" :max="7200" :disabled="config.ATTACK_MODE!=='yoyo' || isRunning"></num-field>
                             <p v-if="yoyoWarning" class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 leading-snug">
                                 ⚠️ {{ yoyoWarning }}.
                             </p>
@@ -271,7 +277,7 @@
                     <section class="card p-6">
                         <h2 class="font-semibold text-ink-900 flex items-center gap-2 mb-4 pb-3 border-b border-cloud-200">⏱️ Duração</h2>
                         <div class="space-y-4">
-                            <num-field label="Duração automática (s)" v-model="config.EXPERIMENT_DURATION" :min="0" :max="1200" :step="10" :disabled="isUnlimited || isRunning"></num-field>
+                            <num-field label="Duração automática (s)" v-model="config.EXPERIMENT_DURATION" :min="0" :max="14400" :step="10" :disabled="isUnlimited || isRunning"></num-field>
                             <label class="flex items-center gap-2 text-sm text-slate2-700">
                                 <input type="checkbox" v-model="isUnlimited" :disabled="isRunning" class="accent-teal-500 w-4 h-4">
                                 Sem limite (parar manualmente)
@@ -292,9 +298,9 @@
                             </div>
                             <p class="text-[11px] text-slate2-500 -mt-1">Troque a nuvem para carregar os preços padrão; os campos abaixo continuam editáveis.</p>
                             <num-field label="Compute / VM ($/s)" v-model="config.PRICING.p_vm_per_sec" :min="0" :step="0.0000001" :disabled="isRunning" width="w-32"></num-field>
-                            <num-field label="LCU da ALB ($/s)" v-model="config.PRICING.p_lcu_per_sec" :min="0" :step="0.0000001" :disabled="isRunning" width="w-32"></num-field>
-                            <num-field label="LCU: conexões ativas" v-model="config.PRICING.lcu_active_conn_dim" :min="100" :max="5000" :step="100" :disabled="isRunning"></num-field>
-                            <num-field label="LCU: novas conexões/s" v-model="config.PRICING.lcu_new_conn_dim" :min="1" :max="100" :disabled="isRunning"></num-field>
+                            <num-field label="NLCU do NLB ($/s)" v-model="config.PRICING.p_lcu_per_sec" :min="0" :step="0.0000001" :disabled="isRunning" width="w-32"></num-field>
+                            <num-field label="NLCU: conexões ativas" v-model="config.PRICING.lcu_active_conn_dim" :min="100" :max="5000" :step="100" :disabled="isRunning"></num-field>
+                            <num-field label="NLCU: novas conexões/s" v-model="config.PRICING.lcu_new_conn_dim" :min="1" :max="100" :disabled="isRunning"></num-field>
                             <num-field label="Banda ($/GB)" v-model="config.PRICING.p_bw_per_gb" :min="0" :max="1" :step="0.01" :disabled="isRunning" width="w-28"></num-field>
                             <num-field label="Quantum mínimo (s)" v-model="config.PRICING.billing_quantum_sec" :min="0" :max="300" :step="10" :disabled="isRunning"></num-field>
                         </div>
@@ -567,11 +573,13 @@
                 EXPERIMENT_NAME: '', FLEET: [{ profile: 'mixed', count: 2 }], SEED: 1337,
                 NUM_ATTACKERS: 2, MIN_REPLICAS: 1, MAX_REPLICAS: 3,
                 SCALE_UP_CONN: 50, SCALE_DOWN_CONN: 10, TICK_SECONDS: 5,
-                COOLDOWN_SECONDS: 10, WARMUP_SECONDS: 30, DRAIN_TIMEOUT_SECONDS: 30,
+                COOLDOWN_SECONDS: 300, WARMUP_SECONDS: 0, DRAIN_TIMEOUT_SECONDS: 300,
+                METRIC_PERIOD_S: 60, SCALE_OUT_EVAL_PERIODS: 3, SCALE_DOWN_STABILIZATION_S: 900,
+                HC_INTERVAL_S: 30, HC_HEALTHY_THRESHOLD: 5,
                 PRICING: {}, PRICING_CLOUD: 'aws',
                 ATTACK_MODE: 'yoyo', SLOW_TEST: 'slowloris',
                 SLOW_CONNS: 200, SLOW_RATE: 50, SLOW_INTERVAL: 10,
-                PULSE_ON: 20, PULSE_OFF: 20, EXPERIMENT_DURATION: 0,
+                PULSE_ON: 720, PULSE_OFF: 1620, EXPERIMENT_DURATION: 4680,
                 PYDASH_SOURCE_DIR: '',
                 PYDASH_MEDIA_DIR: '', PYDASH_MPD_FILE: 'manifest.mpd',
                 PYDASH_MEDIA_URL_PATH: 'dash',
@@ -603,13 +611,18 @@
             // would make the service never scale back down (yoyo -> sustained).
             const yoyoWarning = computed(() => {
                 if (config.ATTACK_MODE !== 'yoyo') return '';
-                const debounce = (config.TICK_SECONDS || 5) * 3; // SCALE_DOWN_TICKS≈3
-                const minOff = (config.DRAIN_TIMEOUT_SECONDS || 0) + debounce;
+                // Same rule as the PULSE_ON/PULSE_OFF comment in edos_config.py.
+                const period = config.METRIC_PERIOD_S || 60;
+                const register = (config.WARMUP_SECONDS || 0)
+                    + (config.HC_INTERVAL_S || 30) * (config.HC_HEALTHY_THRESHOLD || 5);
+                const minOn = register + period * (config.SCALE_OUT_EVAL_PERIODS || 3);
+                const minOff = (config.SCALE_DOWN_STABILIZATION_S || 900)
+                    + (config.COOLDOWN_SECONDS || 0) + (config.DRAIN_TIMEOUT_SECONDS || 0);
                 const msgs = [];
-                if (config.PULSE_ON < config.WARMUP_SECONDS)
-                    msgs.push(`pulso ativo (${config.PULSE_ON}s) < warmup (${config.WARMUP_SECONDS}s) — réplicas novas não chegam a servir`);
+                if (config.PULSE_ON < minOn)
+                    msgs.push(`pulso ativo (${config.PULSE_ON}s) < registro + alarme de scale-out (~${minOn}s) — réplicas novas não chegam a servir`);
                 if (config.PULSE_OFF < minOff)
-                    msgs.push(`pulso ocioso (${config.PULSE_OFF}s) < drain+debounce (~${minOff}s) — o serviço não escala de volta e o yo-yo vira "sustained"`);
+                    msgs.push(`pulso ocioso (${config.PULSE_OFF}s) < janela de scale-in + cooldown + deregistration (~${minOff}s) — o serviço não escala de volta e o yo-yo vira "sustained"`);
                 return msgs.join('; ');
             });
             const addFleetRow = () => {

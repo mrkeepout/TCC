@@ -235,6 +235,15 @@ def createPydashClient(node: Host, client_id: int) -> None:
         "--log", "/home/pydash.log",
         "--events", "/home/pydash_events.csv",
         "--summary", "/home/pydash_qoe.json",
+        "--segments", "/home/pydash_segments.csv",
+        "--max-buffer-s", str(getattr(cfg, 'PYDASH_MAX_BUFFER_S', 20)),
+        "--loop" if getattr(cfg, 'PYDASH_LOOP', True) else "--no-loop",
+        "--retries", str(getattr(cfg, 'PYDASH_RETRIES', 2)),
+        "--retry-wait-s", str(getattr(cfg, 'PYDASH_RETRY_WAIT_S', 1.0)),
+        # Safety net only: the teardown's SIGTERM is the real stop; the player
+        # starts before signal.alarm, so the same deadline would end it early.
+        "--duration", str(cfg.EXPERIMENT_DURATION + 60
+                          if cfg.EXPERIMENT_DURATION > 0 else 0),
     ]) + " > /home/pydash_runner.log 2>&1 &"
     result = node.run("bash -c " + shlex.quote(command))
     if result.returncode:
@@ -242,6 +251,29 @@ def createPydashClient(node: Host, client_id: int) -> None:
             f"Could not start pyDash client {node.getNodeName()}: "
             + result.stderr.decode("utf-8", "replace"))
     PYDASH_CLIENTS.add(node.getNodeName())
+
+
+def shapeClientLink(name: str) -> None:
+    # Limit a benign client's access link to CLIENT_BW_MBIT (token bucket), in
+    # both directions: the switch-side veth end shapes what the client
+    # downloads, the client-side end what it uploads. LST names the veth end in
+    # node X's namespace towards node Y as X+Y (br0l1 / l1br0).
+    rate = getattr(cfg, 'CLIENT_BW_MBIT', 0)
+    if not rate:
+        return
+    # ~10 ms of traffic at the line rate, never below 32 kB (tbf needs a burst
+    # of at least rate/HZ).
+    burst = max(int(rate * 1e6 / 8 / 100), 32000)
+    for netns, dev in (('br0', f'br0{name}'), (name, f'{name}br0')):
+        cmd = (f"ip netns exec {netns} tc qdisc replace dev {dev} root tbf "
+               f"rate {rate}mbit burst {burst} latency 50ms")
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+        if r.returncode:
+            # A silently unshaped client would invalidate the QoE comparison.
+            raise RuntimeError(
+                f"Não foi possível limitar a banda de {name} em {dev}: "
+                f"{r.stderr.strip()}")
+    printTerm(f"[EDoS]   banda de {name} limitada a {rate} Mbit/s")
 
 
 def createClients() -> None:
@@ -260,6 +292,7 @@ def createClients() -> None:
         image = cfg.pydashclient if profile == 'pydash' else cfg.linuxclient
         nodes[name].instantiate(image)
         attachHost(nodes[name], cfg.client_ip(i))
+        shapeClientLink(name)
         if profile == 'pydash':
             createPydashClient(nodes[name], i)
         else:
@@ -283,7 +316,7 @@ def createAttackers() -> None:
         nodes[name].copyLocalToContainer('edos_attack/edos_attacker.py',
                                          '/home/edos_attacker.py')
         nodes[name].run(
-            f"bash -c 'python3 /home/edos_attacker.py "
+            f"bash -c 'python3 /home/edos_attacker.py --name {name} "
             f"--mode {cfg.ATTACK_MODE} --target {cfg.TARGET_VIP} "
             f"--port {cfg.TARGET_PORT} --test {cfg.SLOW_TEST} "
             f"--conns {cfg.SLOW_CONNS} --rate {cfg.SLOW_RATE} "
@@ -353,7 +386,9 @@ def writeManifest() -> None:
 
     sha = subprocess.run("git rev-parse HEAD", shell=True,
                          capture_output=True).stdout.decode('utf8', 'ignore').strip()
-    dirty = subprocess.run("git status --porcelain", shell=True,
+    # Only tracked files say whether the code differs from git_sha; untracked
+    # notes in the checkout made every run look dirty.
+    dirty = subprocess.run("git status --porcelain --untracked-files=no", shell=True,
                            capture_output=True).stdout.decode('utf8', 'ignore').strip()
     manifest = {
         'git_sha': sha or 'unknown',
@@ -393,12 +428,19 @@ def stopPydashClient(name: str, timeout: float = 15.0) -> None:
               f"em {timeout:.0f}s")
 
 
+def isClientName(name: str) -> bool:
+    # Benign clients are l1, l2, ... The load balancer is 'lb', which also starts
+    # with 'l': testing startswith('l') made the log collection ask 'lb' for a
+    # client.log and never copy lb.log.
+    return name.startswith('l') and name[1:].isdigit()
+
+
 def collectClientQoS():
     # Pull each benign client's per-request QoS log OUT of its container before
     # the container is destroyed -- otherwise the data (latency/success of the
     # legitimate user, i.e. the attack's collateral damage) dies with it.
     for name, node in nodes.items():
-        if not name.startswith('l'):
+        if not isClientName(name):
             continue
         if name in PYDASH_CLIENTS:
             stopPydashClient(name)
@@ -406,7 +448,7 @@ def collectClientQoS():
             destination.mkdir(parents=True, exist_ok=True)
             for remote_name in (
                 "pydash.log", "pydash_runner.log",
-                "pydash_events.csv", "pydash_qoe.json",
+                "pydash_events.csv", "pydash_qoe.json", "pydash_segments.csv",
             ):
                 result = subprocess.run(
                     ["docker", "cp", f"{name}:/home/{remote_name}",
@@ -443,11 +485,20 @@ def collectContainerLogs():
             # slowhttptest.log says why each run ended (needed to explain the
             # gaps between relaunches inside an ON pulse).
             wanted[name] = ['attacker.log', 'slowhttptest.log']
-        elif name.startswith('l') and name not in PYDASH_CLIENTS:
+        elif isClientName(name) and name not in PYDASH_CLIENTS:
             wanted[name] = ['client.log']
     for name, files in wanted.items():
         if name not in nodes:
             continue
+        if name.startswith('a'):
+            # SIGTERM lets the attacker write its 'stop' event before the copy.
+            subprocess.run(["docker", "exec", name, "pkill", "-TERM", "-f",
+                            "edos_attacker.py"], capture_output=True)
+            time.sleep(1)
+            # Real pulse times (edos_metrics.py splits ON/OFF with them).
+            subprocess.run(["docker", "cp", f"{name}:/home/attack_events.csv",
+                            str(RUN_DIR / f'attack_events_{name}.csv')],
+                           capture_output=True, text=True)
         for remote_name in files:
             local = RUN_DIR / 'logs' / f'{name}_{remote_name}'
             subprocess.run(["docker", "cp", f"{name}:/home/{remote_name}", str(local)],
@@ -462,6 +513,21 @@ def unmakeChanges():
         autoscaler.delete_replicas()
     for _, node in nodes.items():
         node.delete()
+
+
+def startCapture() -> None:
+    # Capture ONLY the switch port of the load balancer (br0lb). Sniffing every
+    # port recorded each packet twice (on the sender's and on the receiver's
+    # port), which doubled packet/byte counts and split connections into
+    # fragments. Every client/attacker <-> VIP packet and every LB <-> replica
+    # hop crosses this port exactly once; Internet traffic (e.g. apt-get in the
+    # containers) does not, so it no longer enters the dataset.
+    port = 'br0lb'
+    rotate = getattr(cfg, 'PCAP_ROTATE_SECONDS', 60)
+    subprocess.run(
+        f"docker exec br0 tshark -i {port} -b duration:{rotate} "
+        f"-w home/pcap/dump.pcap > /dev/null 2>&1 &", shell=True)
+    printTerm(f"[EDoS] Captura de pacotes na porta {port} do switch")
 
 
 def convertPcap():
@@ -503,6 +569,14 @@ def convertPcap():
     with open(RUN_DIR / 'final_report.csv', 'w') as f:
         f.write(canonical_header + '\n' + '\n'.join(all_rows) + '\n')
     checkCaptureCoverage(canonical_header, all_rows)
+    # CICFlowMeter splits one TCP connection into several rows (main flow,
+    # reversed fragment, FIN after its timeout); final_report_conn.csv has one
+    # row per connection. final_report.csv is kept as produced.
+    try:
+        cstats = edos_labeling.consolidate_file(str(RUN_DIR / 'final_report.csv'))
+        printTerm(f"[EDoS] Dataset por conexão (final_report_conn.csv): {cstats}")
+    except Exception as ex:
+        printTerm(f"[EDoS] AVISO: não foi possível consolidar o dataset: {ex}")
     printTerm(
         f"[EDoS] Dataset: {totals['kept']} fluxos mantidos "
         f"({totals['attack']} de ataque, {totals['benign']} legítimos, "
@@ -612,8 +686,7 @@ try:
     createClients()
     createAttackers()
 
-    nodes['br0'].collectFlows(path='home/pcap', sniffAll=True,
-                              rotateInterval=getattr(cfg, 'PCAP_ROTATE_SECONDS', 60))
+    startCapture()
     autoscaler.start()
 except Exception as ex:
     printTerm(f"[EDoS] ERRO: {ex}")

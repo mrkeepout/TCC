@@ -116,90 +116,235 @@ PYDASH_TRAFFIC_SHAPING = False
 # summary when the video ends, so set EXPERIMENT_DURATION >= ~660 s to watch it
 # to the end; a shorter run still yields a partial summary (completed=false).
 
+# --- Client access link (Phase 1 of the audit) ---
+# Without a limit every player downloads at ~230 Mbps over the local bridge and
+# its buffer never drains, so the attack never reaches the QoE. Each benign
+# client gets a symmetric token-bucket limit on its link to the switch, applied
+# with tc on both veth ends (download = switch side, upload = client side).
+# 120 Mbps is about the global median fixed broadband download measured by the
+# Ookla Speedtest Global Index in 2026 (109-130 Mbps between Mar and Aug/2026).
+# 0 disables the limit. Attackers are NOT limited: their slow attacks need
+# almost no bandwidth, so the limit would not change them.
+CLIENT_BW_MBIT = 120
+CLIENT_BW_SOURCE = 'Ookla Speedtest Global Index 2026, fixed broadband global median (~120 Mbps)'
+
+# --- pyDash player behaviour (Phase 1 of the audit) ---
+# Maximum buffer the player keeps ahead, in seconds of video. pyDash ships 60 s,
+# which absorbs any attack shorter than a minute; 20 s is in the range of real
+# players (dash.js keeps 12 s stable / 30 s at top quality; hls.js 30 s).
+PYDASH_MAX_BUFFER_S = 20
+# The video lasts ~596 s; the player restarts it until the run ends, so the end
+# of the run is never left without a player.
+PYDASH_LOOP = True
+# A failed segment request is retried before the player gives up, like a real
+# player; each failure is still recorded as a QoE event.
+PYDASH_RETRIES = 2
+PYDASH_RETRY_WAIT_S = 1.0
+
+# --- Metrics (Phase 1 of the audit) ---
+# Seconds trimmed from the start and the end of a run before computing cost and
+# QoS, the same edges already trimmed by the detector (ramp-up and teardown).
+METRICS_TRIM_START_S = 15
+METRICS_TRIM_END_S = 60
+
 # Fallback: if FLEET is empty, fall back to NUM_CLIENTS homogeneous 'browsing'
 # clients so the old behaviour (a plain client count) still works.
 NUM_CLIENTS = 2
 NUM_ATTACKERS = 2
 
 # --- Autoscaler (elasticity + billing) ---
+# Reference model: an Amazon EC2 Auto Scaling group behind an AWS Network Load
+# Balancer (TCP listener). Every default below is the documented default of
+# those services (source in the comment and in AUTOSCALER_SOURCES); a value that
+# deviates from it is declared as an experimental factor.
+# MIN/MAX are the group's size limits (set by the operator, no cloud default).
+# MAX_REPLICAS limits the DESIRED capacity = warming + active instances; an
+# instance in Terminating (draining) is detached from the group, so it is still
+# billed but does not count (see MAX_COUNTS_DRAINING). That is why the billed
+# count can exceed MAX_REPLICAS for up to DRAIN_TIMEOUT_SECONDS after a scale-in
+# followed by a scale-out.
 MIN_REPLICAS = 1
 MAX_REPLICAS = 3
-# Load signal = active connections on the LB VIP, normalized per active replica.
+MAX_COUNTS_DRAINING = False
+# Load signal = active connections on the LB VIP, normalized per replica.
 # GROUND TRUTH: these thresholds should come from a replica's MEASURED capacity,
-# not a guess. Run `sudo python3 edos_benchmark.py` to sweep a single replica's
-# concurrency, find its saturation knee, and print SCALE_UP_CONN/SCALE_DOWN_CONN
-# as a target-utilisation fraction of that knee (see SCALE_TARGET_UTIL below).
-# The defaults here are a placeholder until the benchmark is run on your machine.
-SCALE_UP_CONN = 50      # if conns/replica exceeds this -> scale up
-SCALE_DOWN_CONN = 10    # if conns/replica drops below this -> scale down
-TICK_SECONDS = 5        # autoscaler sampling/decision interval
-COOLDOWN_SECONDS = 10   # minimum time between two scaling actions
-# Scale-down debounce: require this many consecutive low samples before removing a
-# replica, so a single transient dip in the load signal can't tear down capacity
-# in the middle of a sustained attack (which caused up/down flapping).
-SCALE_DOWN_TICKS = 3
+# not a guess. Run `sudo python3 edos_benchmark.py`: it sweeps a single
+# replica's concurrency, finds its saturation knee and writes
+# flows/benchmark.json; when that file exists the thresholds are loaded from it
+# below (SCALE_THRESHOLDS_SOURCE says which source was used).
+SCALE_UP_CONN = 50      # if conns/replica exceeds this -> scale up (placeholder)
+SCALE_DOWN_CONN = 10    # if conns/replica drops below this -> scale down (placeholder)
+SCALE_THRESHOLDS_SOURCE = 'defaults (no flows/benchmark.json found)'
+
+
+def _load_benchmark_thresholds():
+    import json as _json
+    import os as _os2
+    path = _os2.path.join(_os2.path.dirname(_os2.path.abspath(__file__)),
+                          'flows', 'benchmark.json')
+    try:
+        with open(path) as fh:
+            rec = _json.load(fh).get('recommended') or {}
+        up, down = int(rec['SCALE_UP_CONN']), int(rec['SCALE_DOWN_CONN'])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if up > 0 and 0 < down < up:
+        return up, down, f'measured: {path}'
+    return None
+
+
+_bench = _load_benchmark_thresholds()
+if _bench:
+    SCALE_UP_CONN, SCALE_DOWN_CONN, SCALE_THRESHOLDS_SOURCE = _bench
+del _bench
+
+# Sampling interval of the load signal and of the cost integration. It is NOT
+# the decision interval: samples are averaged into METRIC_PERIOD_S datapoints
+# (like the CloudWatch Average statistic over a period) and the alarms below
+# decide once per datapoint. 5 s gives 12 samples per datapoint and bills each
+# interval with its real duration.
+TICK_SECONDS = 5
+# Scaling "alarms" (simple scaling policies, +1/-1 instance each):
+#   scale out when SCALE_OUT_EVAL_PERIODS consecutive datapoints are above
+#   SCALE_UP_CONN; scale in when the datapoints of SCALE_DOWN_STABILIZATION_S
+#   (= SCALE_IN_EVAL_PERIODS periods) are all below SCALE_DOWN_CONN.
+# METRIC_PERIOD_S = 60: EC2 detailed monitoring publishes 1-minute metrics and
+#   target tracking evaluates metrics at 1-minute granularity
+#   (https://docs.aws.amazon.com/autoscaling/application/userguide/target-tracking-scaling-policy-overview.html);
+#   alarms are evaluated every minute over a sliding window
+#   (https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html).
+# 3 / 15 datapoints: the high/low alarms AWS target tracking creates (3 x 60 s
+#   to scale out, 15 x 60 s to scale in). Not stated in the AWS user guides;
+#   reported by AWS re:Post answers
+#   (https://repost.aws/questions/QUT4xru2SdTSqtoNyt1XV3VA).
+METRIC_PERIOD_S = 60
+SCALE_OUT_EVAL_PERIODS = 3
+SCALE_IN_EVAL_PERIODS = 15
+SCALE_DOWN_STABILIZATION_S = SCALE_IN_EVAL_PERIODS * METRIC_PERIOD_S   # 900 s
+# EC2 Auto Scaling default cooldown, used by simple scaling policies: 300 s
+# (https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-scaling-cooldowns.html).
+COOLDOWN_SECONDS = 300
+# Which instance a scale-in terminates. Default = AWS's default termination
+# policy: with one AZ and one launch template it falls to "closest to the next
+# billing hour", ties at random (seeded). The packet capture is on the LB's
+# switch port only, so terminating the initial replica (w1) is harmless.
+# 'NewestInstance' / 'OldestInstance' are AWS predefined policies, usable as
+# declared experimental factors.
+# https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-termination-policies.html
+TERMINATION_POLICY = 'Default'
 # Scale-up counts the replicas still WARMING as capacity already on the way, so a
 # single overload does not order a new replica every cooldown while the previous
-# one warms up (overshoot to MAX_REPLICAS). False = old naive behaviour, kept only
-# for comparison experiments (it amplifies EDoS cost).
+# one warms up (AWS counts warming instances in the desired capacity for the next
+# scale-out). False = naive behaviour, kept only for comparison experiments.
 AUTOSCALER_COUNT_WARMING = True
 COST_PER_REPLICA_SEC = 0.0001  # legacy constant, kept for reference only; the
 #                                real cost now comes from PRICING below.
 
 # --- Autoscaler realism (Phase 2) -------------------------------------------
-# A provisioned replica does not serve instantly: it is billed (you pay for the
-# boot) but stays OUT of the LB pool for WARMUP_SECONDS. This is exactly the
-# window a yo-yo attack exploits -- capacity paid for but not yet useful.
-WARMUP_SECONDS = 30
-# On scale-down a replica is first removed from the pool (no new connections),
-# then kept alive for DRAIN_TIMEOUT_SECONDS so in-flight legitimate connections
-# finish instead of being cut (maps to an ALB target deregistration delay). It
-# is still billed while draining.
-DRAIN_TIMEOUT_SECONDS = 30
+# Lifecycle of a new replica: launched (billed from here) -> boots for
+# WARMUP_SECONDS -> registered in the target group -> NLB active health checks
+# every HC_INTERVAL_S; after HC_HEALTHY_THRESHOLD consecutive successes it enters
+# the pool. NLB target group defaults: TCP health check, interval 30 s, healthy
+# threshold 5, TCP timeout 10 s
+# (https://docs.aws.amazon.com/elasticloadbalancing/latest/network/target-group-health-checks.html).
+# The health checks are real TCP connects run from the LB container.
+# WARMUP_SECONDS is an extra boot delay on top of the container's real boot. AWS
+# documents no default VM boot time, so it is an experimental factor and 0 by
+# default (the real container boot is what the health checks see).
+WARMUP_SECONDS = 0
+HC_INTERVAL_S = 30
+HC_HEALTHY_THRESHOLD = 5
+HC_TIMEOUT_S = 10
+# On scale-in the replica is deregistered: no new connections, open ones keep
+# flowing for the NLB deregistration delay (deregistration_delay.timeout_seconds,
+# default 300 s), then it is deleted and the connections still open are cut and
+# counted (cut_conns in edos_cost.csv). It is billed until deleted
+# (https://docs.aws.amazon.com/elasticloadbalancing/latest/network/edit-target-group-attributes.html).
+DRAIN_TIMEOUT_SECONDS = 300
+# The NLB docs do not end deregistration early when a target has no connections;
+# that is the ALB behaviour. True = ALB-like early completion (experimental).
+DRAIN_EARLY_ON_ZERO_CONNS = False
+
+AUTOSCALER_SOURCES = {
+    'METRIC_PERIOD_S': 'https://docs.aws.amazon.com/autoscaling/application/userguide/target-tracking-scaling-policy-overview.html',
+    'alarm_evaluation': 'https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html',
+    'SCALE_OUT/IN_EVAL_PERIODS': 'AWS re:Post (target tracking high alarm 3x60 s, low alarm 15x60 s): https://repost.aws/questions/QUT4xru2SdTSqtoNyt1XV3VA',
+    'COOLDOWN_SECONDS': 'https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-scaling-cooldowns.html',
+    'health_checks': 'https://docs.aws.amazon.com/elasticloadbalancing/latest/network/target-group-health-checks.html',
+    'DRAIN_TIMEOUT_SECONDS': 'https://docs.aws.amazon.com/elasticloadbalancing/latest/network/edit-target-group-attributes.html',
+    'MAX_COUNTS_DRAINING': 'https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-lifecycle.html',
+    'TERMINATION_POLICY': 'https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-termination-policies.html',
+    'billing': 'https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-lifecycle.html (billed from launch)',
+}
 
 # --- Cost model: pluggable pricing profile (AWS reference) ------------------
-# Replaces the single arbitrary COST_PER_REPLICA_SEC with a documented, swappable
-# profile. Total cost over the run is
+# Total cost over the run is
 #
-#   C = Σ_k p_vm · R_billed(t_k) · Δt                          (compute)
-#     + Σ_k p_lcu · max(C_conn/conn_dim, R_new/newconn_dim) · Δt  (ALB LCU)
-#     + p_bw · Σ_k B(t_k)                                        (data processed)
+#   C = Σ_k p_vm · R_billed(t_k) · Δt                                   (compute)
+#     + Σ_k p_lcu · max(C_conn/conn_dim, R_new/newconn_dim, G_h/gb_dim) · Δt  (LB units)
+#     + Σ_k p_proc · (B_in + B_out)(t_k)                     (per-GB LB processing)
+#     + p_bw · Σ_k B_out(t_k)                              (data transfer OUT only)
 #
-# where R_billed counts every ALIVE replica (warming + active + draining) and a
-# replica that lives less than billing_quantum_sec is still charged the full
-# quantum -- which is what makes a yo-yo (rapid up/down) economically distinct
-# from a sustained attack.
+# where R_billed counts every ALIVE replica (warming + active + draining), G_h is
+# the processed GB/h (both directions) and B_out the bytes sent to the clients
+# (inbound data transfer is free). A replica that lives less than
+# billing_quantum_sec is still charged the full quantum -- which is what makes a
+# yo-yo (rapid up/down) economically distinct from a sustained attack.
+# In edos_cost.csv, lcu_cost = LB units + per-GB processing, bw_cost = egress.
 #
-# Three cloud profiles are provided (AWS / Azure / GCP), each number cited. The
-# GUI lets you pick one (loads its defaults) and still edit any value. The active
-# profile is PRICING; PRICING_CLOUD names which one it came from.
+# Profiles: 'aws' (NLB, the reference), 'aws_alb', 'azure', 'gcp'. The GUI lets
+# you pick one (loads its defaults) and still edit any value. The active profile
+# is PRICING; PRICING_CLOUD names which one it came from.
 #
-# Modelling notes (what maps cleanly and what doesn't, per cloud):
-#  * The connection-based LB unit (p_lcu + conn dims) models AWS ALB "LCU" and
-#    Azure Application Gateway v2 "Capacity Unit" directly. GCP Cloud Load
-#    Balancing has NO connection-based unit (it bills forwarding rules + data
-#    processed), so for GCP p_lcu_per_sec = 0 and the LB cost rides on p_bw_per_gb.
-#  * The fixed hourly LB charge (ALB ~$0.0225/h, App Gateway ~$0.246/h, GCP fwd
-#    rule ~$0.025/h) is a constant paid with or without attack, so it cancels out
-#    of the EDoS overhead (NCO/EAF) and is intentionally omitted.
+# Modelling notes:
+#  * AWS NLB bills NLCU = max(active TCP conns/100,000, new TCP conns/s/800,
+#    processed GB/h / 1); ALB bills LCU = max(active/3000, new/s/25, GB/h / 1)
+#    (rule evaluations not modelled). Azure Application Gateway v2 bills a
+#    capacity unit with similar dimensions. GCP Cloud Load Balancing has NO
+#    connection-based unit: it bills forwarding rules + data processed per GB.
+#  * The fixed hourly LB charge (NLB/ALB $0.0225/h, App Gateway ~$0.246/h, GCP
+#    fwd rule ~$0.025/h) is a constant paid with or without attack, so it
+#    cancels out of the EDoS overhead (NCO/EAF) and is intentionally omitted.
 #  * billing_quantum_sec is the compute minimum-billing increment: AWS EC2 and
 #    GCE bill per-second with a 60s minimum; Azure VMs bill per-second with no
 #    such minimum (quantum ~1s), which notably softens the yo-yo compute penalty.
 PRICING_PROFILES = {
     'aws': {
-        'cloud': 'AWS us-east-1',
+        'cloud': 'AWS us-east-1 (EC2 + Network Load Balancer)',
         'p_vm_per_sec': 0.0416 / 3600,   # EC2 t3.medium on-demand, $0.0416/h
-        'p_lcu_per_sec': 0.008 / 3600,   # ALB, $0.008 per LCU-hour
-        'lcu_active_conn_dim': 3000.0,   # ALB LCU: 3000 active connections = 1 LCU
-        'lcu_new_conn_dim': 25.0,        # ALB LCU: 25 new connections/s   = 1 LCU
-        'p_bw_per_gb': 0.09,             # EC2 data transfer out, ~$0.09/GB
+        'p_lcu_per_sec': 0.006 / 3600,   # NLB, $0.006 per NLCU-hour
+        'lcu_active_conn_dim': 100000.0,  # NLCU (TCP): 100,000 active connections
+        'lcu_new_conn_dim': 800.0,       # NLCU (TCP): 800 new connections/s
+        'lcu_processed_gb_per_h_dim': 1.0,  # NLCU (TCP): 1 GB processed per hour
+        'p_processed_per_gb': 0.0,       # processed bytes are an NLCU dimension
+        'p_bw_per_gb': 0.09,             # EC2 data transfer OUT to Internet, ~$0.09/GB
         'billing_quantum_sec': 60.0,     # EC2 per-second billing, 60s minimum
         'sources': {
             'p_vm_per_sec': 'AWS EC2 t3.medium on-demand us-east-1 ($0.0416/h)',
-            'p_lcu_per_sec': 'AWS ALB pricing ($0.008 per LCU-hour)',
-            'lcu_dims': 'AWS ALB LCU: 25 new conn/s, 3000 active conn, 1 GB/h',
-            'p_bw_per_gb': 'AWS EC2 data transfer out (~$0.09/GB)',
+            'p_lcu_per_sec': 'https://aws.amazon.com/elasticloadbalancing/pricing/ (NLB $0.006 per NLCU-hour, us-east-1)',
+            'lcu_dims': 'https://aws.amazon.com/elasticloadbalancing/pricing/ (NLCU TCP: 800 new conn/s, 100,000 active conn sampled per minute, 1 GB processed/h; highest dimension billed)',
+            'p_bw_per_gb': 'AWS EC2 data transfer OUT to Internet (~$0.09/GB); inbound free',
             'billing_quantum_sec': 'AWS EC2 per-second billing, 60s minimum',
+            'note': 'NLB hourly charge ($0.0225/h) omitted as an attack-independent constant',
+        },
+    },
+    'aws_alb': {
+        'cloud': 'AWS us-east-1 (EC2 + Application Load Balancer)',
+        'p_vm_per_sec': 0.0416 / 3600,   # EC2 t3.medium on-demand, $0.0416/h
+        'p_lcu_per_sec': 0.008 / 3600,   # ALB, $0.008 per LCU-hour
+        'lcu_active_conn_dim': 3000.0,   # ALB LCU: 3000 active connections
+        'lcu_new_conn_dim': 25.0,        # ALB LCU: 25 new connections/s
+        'lcu_processed_gb_per_h_dim': 1.0,  # ALB LCU: 1 GB processed/h (EC2 targets)
+        'p_processed_per_gb': 0.0,
+        'p_bw_per_gb': 0.09,             # EC2 data transfer OUT, ~$0.09/GB
+        'billing_quantum_sec': 60.0,     # EC2 per-second billing, 60s minimum
+        'sources': {
+            'p_vm_per_sec': 'AWS EC2 t3.medium on-demand us-east-1 ($0.0416/h)',
+            'p_lcu_per_sec': 'https://aws.amazon.com/elasticloadbalancing/pricing/ (ALB $0.008 per LCU-hour)',
+            'lcu_dims': 'https://aws.amazon.com/elasticloadbalancing/pricing/ (ALB LCU: 25 new conn/s, 3000 active conn, 1 GB/h; rule evaluations not modelled)',
+            'p_bw_per_gb': 'AWS EC2 data transfer OUT (~$0.09/GB); inbound free',
+            'billing_quantum_sec': 'AWS EC2 per-second billing, 60s minimum',
+            'note': 'ALB hourly charge ($0.0225/h) omitted as an attack-independent constant',
         },
     },
     'azure': {
@@ -208,30 +353,36 @@ PRICING_PROFILES = {
         'p_lcu_per_sec': 0.008 / 3600,   # App Gateway Standard_V2, $0.008/CU-hour
         'lcu_active_conn_dim': 2500.0,   # App Gateway CU: 2500 persistent connections
         'lcu_new_conn_dim': 50.0,        # Standard_V2: 50 new conn/s per compute unit
-        'p_bw_per_gb': 0.087,            # Azure egress, ~$0.087/GB
+        # CU throughput dimension 2.22 Mbps = 2.22e6/8 B/s x 3600 s = 0.999 GB/h.
+        'lcu_processed_gb_per_h_dim': 2.22e6 / 8 * 3600 / 1e9,
+        'p_processed_per_gb': 0.0,
+        'p_bw_per_gb': 0.087,            # Azure egress, ~$0.087/GB (ingress free)
         'billing_quantum_sec': 1.0,      # Azure VM per-second billing, no 60s minimum
         'sources': {
             'p_vm_per_sec': 'Azure VM Standard_B2s Linux East US (~$0.0416/h)',
             'p_lcu_per_sec': 'Azure Application Gateway Standard_V2 ($0.008/CU-hour)',
             'lcu_dims': 'App Gateway v2 CU: 2500 persistent conn, 50 new conn/s, 2.22 Mbps',
-            'p_bw_per_gb': 'Azure bandwidth egress (~$0.087/GB)',
+            'p_bw_per_gb': 'Azure bandwidth egress (~$0.087/GB); ingress free',
             'billing_quantum_sec': 'Azure VM per-second billing (no 60s minimum)',
-            'note': 'Fixed gateway charge (~$0.246/h) omitted as an attack-independent constant',
+            'note': 'Fixed gateway charge (~$0.246/h) omitted as an attack-independent constant; '
+                    'values carried over from the previous profile, not re-verified',
         },
     },
     'gcp': {
         'cloud': 'GCP us-central1',
         'p_vm_per_sec': 0.0335 / 3600,   # e2-medium on-demand, ~$0.0335/h
         'p_lcu_per_sec': 0.0,            # GCP LB has NO connection-based unit
-        'lcu_active_conn_dim': 3000.0,   # inert while p_lcu_per_sec = 0 (placeholder)
-        'lcu_new_conn_dim': 25.0,        # inert while p_lcu_per_sec = 0 (placeholder)
+        'lcu_active_conn_dim': 0.0,      # inert (no connection unit)
+        'lcu_new_conn_dim': 0.0,         # inert (no connection unit)
+        'lcu_processed_gb_per_h_dim': 0.0,
+        'p_processed_per_gb': 0.008 * 1e9 / 2**30,  # LB data processed, $0.008/GiB
         'p_bw_per_gb': 0.12,             # GCP internet egress (~$0.12/GB)
         'billing_quantum_sec': 60.0,     # GCE per-second billing, 1-minute minimum
         'sources': {
             'p_vm_per_sec': 'GCP Compute Engine e2-medium us-central1 (~$0.0335/h)',
-            'p_lcu_per_sec': 'GCP Cloud LB has no connection unit -> 0 (bills data processed)',
-            'lcu_dims': 'N/A for GCP (LB priced by forwarding rules + data processed $0.008/GiB)',
-            'p_bw_per_gb': 'GCP internet egress (~$0.12/GB)',
+            'p_lcu_per_sec': 'GCP Cloud LB has no connection unit -> 0',
+            'p_processed_per_gb': 'GCP Cloud LB data processed ($0.008/GiB), carried over from the previous profile, not re-verified',
+            'p_bw_per_gb': 'GCP internet egress (~$0.12/GB); ingress free',
             'billing_quantum_sec': 'GCE per-second billing, 1-minute minimum',
             'note': 'Forwarding-rule charge (~$0.025/h) omitted as an attack-independent constant',
         },
@@ -254,13 +405,22 @@ SLOW_RATE = 50            # slowhttptest -r : connections opened per second
 SLOW_INTERVAL = 3        # slowhttptest -i : seconds between follow-up data
 # yoyo pulse timing MUST respect the replica lifecycle, or the service never
 # actually scales back down between pulses and the "yoyo" degenerates into a
-# "sustained" run (capacity only grows). Rules of thumb for the current autoscaler:
-#   PULSE_ON  >= WARMUP_SECONDS                          (new replicas warm & serve)
-#   PULSE_OFF >= SCALE_DOWN_TICKS*TICK_SECONDS + DRAIN_TIMEOUT_SECONDS
-#                                                        (scale-down debounces AND drains)
-# With WARMUP=30, DRAIN=30, SCALE_DOWN_TICKS=3, TICK=5 -> PULSE_OFF >= ~45s.
-PULSE_ON = 60             # yoyo: seconds attacking   (>= WARMUP so capacity serves)
-PULSE_OFF = 60            # yoyo: seconds idle        (>= debounce+DRAIN so it scales down)
+# "sustained" run (capacity only grows). With S = MAX_REPLICAS - MIN_REPLICAS
+# scaling steps per pulse:
+#   PULSE_ON  >= (SCALE_OUT_EVAL_PERIODS + 1) * METRIC_PERIOD_S   scale-out alarm
+#                                                    (+1 period: unaligned window)
+#              + (S - 1) * COOLDOWN_SECONDS           one more step per cooldown
+#              + WARMUP_SECONDS + HC_HEALTHY_THRESHOLD * HC_INTERVAL_S
+#                                                    boot + health checks (last replica)
+#              = 240 + 300 + 0 + 150 = 690 s  -> 720 s
+#   PULSE_OFF >= (SCALE_IN_EVAL_PERIODS + 1) * METRIC_PERIOD_S    scale-in alarm
+#              + (S - 1) * COOLDOWN_SECONDS + DRAIN_TIMEOUT_SECONDS
+#              = 960 + 300 + 300 = 1560 s  -> 1620 s (one tick of slack per step)
+# The cycle is long (36 min) because the AWS defaults are: 3-of-3 one-minute
+# datapoints to scale out, 15-of-15 to scale in, 300 s cooldown and 300 s
+# deregistration delay.
+PULSE_ON = 720            # yoyo: seconds attacking
+PULSE_OFF = 1620          # yoyo: seconds idle
 
 # Slow Read (-X) shaping: a small advertised window + slow read cadence keeps the
 # server-side connections established for the whole run (otherwise slowread
@@ -308,20 +468,33 @@ COST_CSV = 'edos_cost.csv'
 RUN_MANIFEST = 'run_manifest.json'
 
 # --- Experiment duration (0 = unlimited, stop with CTRL+C) ---
-# Default spans 3 full yoyo cycles (3 x (PULSE_ON+PULSE_OFF) = 3 x 120s), so a
-# default run actually shows repeated scale-up/scale-down instead of a single ramp.
-EXPERIMENT_DURATION = 360
+# Default spans 2 full yoyo cycles (2 x (PULSE_ON+PULSE_OFF) = 2 x 2340 s =
+# 4680 s, ~78 min), so a default run shows a repeated scale-out/scale-in.
+# 3 cycles = 7020 s.
+EXPERIMENT_DURATION = 4680
 
 # --- Runtime overrides (used by edos_gui.py) ---
-# If the GUI is running, it writes a temporary .edos_overrides.py with only the
-# parameters the user changed. This block applies those overrides at import time.
-# When running edos.py directly (no GUI), the file does not exist and defaults
-# above are used unchanged.
+# The GUI writes a temporary .edos_overrides.py with the form values and starts
+# edos.py / edos_benchmark.py with --gui-overrides. Only then are the overrides
+# applied: a file left behind by a crashed GUI used to change the next run
+# started by hand (that is how pyDash shaping varied between runs).
+# OVERRIDES_APPLIED lists the keys that came from the file (saved in the
+# run manifest).
 import os as _os
+import sys as _sys
+OVERRIDES_APPLIED = []
 _override_path = _os.path.join(
     _os.path.dirname(_os.path.abspath(__file__)), '.edos_overrides.py')
 if _os.path.isfile(_override_path):
-    with open(_override_path) as _f:
-        exec(compile(_f.read(), _override_path, 'exec'))
-    del _f
-del _override_path, _os
+    if '--gui-overrides' in _sys.argv:
+        _ns = {}
+        with open(_override_path) as _f:
+            exec(compile(_f.read(), _override_path, 'exec'), globals(), _ns)
+        globals().update(_ns)
+        OVERRIDES_APPLIED = sorted(k for k in _ns if not k.startswith('_'))
+        del _f, _ns
+    else:
+        print(f"[edos_config] AVISO: {_override_path} ignorado (sobra de uma "
+              "rodada da GUI); usando os valores do edos_config.py.",
+              file=_sys.stderr)
+del _override_path, _os, _sys
