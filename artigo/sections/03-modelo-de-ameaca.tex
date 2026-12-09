@@ -1,0 +1,25 @@
+\section{Modelo de ameaça}
+\label{sec:ameaca}
+
+\textbf{Vítima.} Um serviço web atrás de um balanceador de carga de camada 4
+com IP virtual único, cujo grupo de réplicas é gerenciado por um autoescalador
+que usa como sinal o número de conexões ativas por réplica. Cada réplica é
+faturada do lançamento até o término, inclusive durante a inicialização e a
+drenagem. O servidor usa a mitigação padrão contra ataques lentos
+(\texttt{mod\_reqtimeout} no Apache~\cite{apache_modreqtimeout}).
+
+\textbf{Atacante.} Controla um número limitado de origens externas, com
+endereços reais (há filtragem anti-falsificação na borda), e conhece a política
+de escalonamento apenas pelo que é público na documentação do provedor. O
+objetivo é aumentar a fatura da vítima e, secundariamente, degradar o serviço,
+minimizando o próprio custo, medido em origens, conexões mantidas e bytes
+enviados. O atacante usa ataques de baixa taxa (Slowloris e Slow POST), nos
+modos sustentado e Yo-Yo.
+
+\textbf{Defensor.} Observa o tráfego na porta do balanceador e dispõe apenas de
+tráfego legítimo para treinar e calibrar detectores. A faixa de endereços usada
+para rotular o conjunto de dados é conhecida por construção no testbed, mas
+nunca é usada na decisão de nenhum detector.
+
+\textbf{Fora do escopo.} Ataques volumétricos, Slow Read, origens falsificadas e
+atacantes com acesso ao plano de controle da nuvem.

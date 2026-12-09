@@ -1,0 +1,72 @@
+% Draft inicial do artigo do TCC (UnB, Ciência da Computação).
+% Classe: IEEEtran (journal), no mesmo formato do artigo de referência do grupo.
+% Texto em português. Números de resultado estão como \res{...} (em vermelho).
+\documentclass[journal]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{config}
+\hypersetup{hidelinks}
+
+% Referências cruzadas em português (o config.sty as define em inglês).
+\renewcommand{\Sec}[1]{Seção~\ref{sec:#1}}
+\renewcommand{\Tab}[1]{Tabela~\ref{tab:#1}}
+\renewcommand{\Eq}[1]{Eq.~(\ref{eq:#1})}
+
+\hyphenation{op-tical net-works semi-conduc-tor}
+\input{acro}
+
+% --- Marcadores do rascunho -------------------------------------------------
+% \pend{...}: trecho que depende de implementação ou decisão.
+% \res{...}:  valor numérico que virá da campanha com o pipeline corrigido.
+\newcommand{\pend}[1]{{\color{red}\textbf{[PENDENTE:} #1\textbf{]}}}
+\newcommand{\res}[1]{{\color{red}\textbf{[#1]}}}
+
+\begin{document}
+
+\title{Barato, furtivo e danoso? Caracterização empírica de ataques EDoS
+de baixa taxa contra autoescalonamento em um testbed SDN reproduzível}
+
+\author{Gabriel~Nascimento,
+        Matheus~\pend{sobrenome}
+        and~Marcos~F.~Caetano,~\IEEEmembership{Member,~IEEE}% <-this % stops a space
+\thanks{G.~Nascimento, M.~\pend{sobrenome} e M.~F.~Caetano estão no Departamento de Ciência da Computação (CIC), Universidade de Bras\'ilia (UnB), Bras\'ilia, DF, 70910-900, Brasil (e-mail: 190107111@aluno.unb.br; \pend{e-mail do Matheus}; mfcaetano@unb.br).}% <-this % stops a space
+}
+
+\markboth{\pend{nome do periódico ou evento}}%
+{Nascimento \MakeLowercase{\textit{et al.}}: Caracterização empírica de ataques EDoS de baixa taxa}
+
+\maketitle
+
+\input{sections/00-resumo}
+
+\IEEEpeerreviewmaketitle
+
+% =========================================================================
+
+\input{sections/01-introducao}
+\input{sections/02-trabalhos-relacionados}
+\input{sections/03-modelo-de-ameaca}
+\input{sections/04-metodologia}
+\input{sections/05-resultados}
+\input{sections/06-ameacas-validade}
+\input{sections/07-conclusao}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\begin{IEEEbiography}{Gabriel Nascimento}
+é graduando em Ciência da Computação no Departamento de Ciência da Computação
+(CIC) da Universidade de Bras\'ilia (UnB). \pend{interesses de pesquisa.}
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{Marcos F. Caetano}
+\pend{biografia (pode ser copiada do artigo de referência do grupo).}
+\end{IEEEbiography}
+
+\end{document}

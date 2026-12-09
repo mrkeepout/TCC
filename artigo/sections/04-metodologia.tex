@@ -1,0 +1,191 @@
+\section{Metodologia}
+\label{sec:metodologia}
+
+Esta seção descreve o testbed, o modelo de custo, o tráfego legítimo e de
+ataque, a rotulagem, a família de detectores e o protocolo estatístico. Cada
+parâmetro do autoescalador e do modelo de cobrança segue o valor documentado
+pelo provedor de referência, com a fonte registrada no código; um valor que se
+afasta dele é declarado como fator experimental.
+
+\subsection{Testbed e topologia}
+
+O testbed estende o LST~2.0~\cite{kaihara2022lst}. Todos os nós são contêineres
+numa única sub-rede /24, ligados a um switch \ac{OVS} gerenciado por um
+controlador \ac{SDN} (\Fig{topologia}). Os papéis são:
+\begin{itemize}
+  \item \textbf{balanceador de carga}, com \ac{VIP} único, que encaminha
+  conexões TCP em \emph{round-robin} para as réplicas registradas, contabiliza
+  conexões ativas, novas conexões e bytes por sentido, e executa os
+  \emph{health checks};
+  \item \textbf{réplicas web} (Apache na porta 80, com
+  \texttt{mod\_reqtimeout}~\cite{apache_modreqtimeout}), criadas e removidas
+  pelo autoescalador;
+  \item \textbf{clientes legítimos} e \textbf{atacantes}, em faixas de endereço
+  disjuntas e externas ao grupo de réplicas.
+\end{itemize}
+O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos com
+\texttt{tc}, valor próximo da mediana global de banda larga fixa medida em
+2026~\cite{ookla2026}; sem esse limite, os clientes baixariam a centenas de
+Mbit/s pela ponte local e o \emph{buffer} do \emph{player} nunca esvaziaria.
+Os atacantes não são limitados, pois ataques lentos quase não usam banda. A
+captura de pacotes é feita apenas na porta do balanceador, que é onde um
+detector real estaria, e convertida em fluxos pelo
+CICFlowMeter~\cite{lashkari2017cicflowmeter}.
+
+\begin{figure}[t]
+\centering
+\blueplaceholder{Figura da topologia: controlador, switch, balanceador,
+réplicas, clientes e atacantes.}
+\caption{Topologia do testbed.}
+\label{fig:topologia}
+\end{figure}
+
+\subsection{Autoescalador e ciclo de vida das réplicas}
+
+O modelo de referência é um grupo do \ac{EC2} Auto Scaling atrás de um
+\ac{NLB} com \emph{listener} TCP. O sinal de carga é o
+número de conexões ativas por réplica, amostrado a cada 5~s e agregado em
+pontos de 60~s, como a estatística média do CloudWatch~\cite{aws_target_tracking}.
+A expansão ocorre após 3 pontos consecutivos acima do limiar superior e a
+retração após 15 pontos consecutivos abaixo do limiar inferior, que são os
+alarmes criados pelo \emph{target tracking}; cada ação altera a capacidade em
+uma réplica, com \emph{cooldown} de 300~s~\cite{aws_asg_cooldown}. As réplicas
+ainda em inicialização contam como capacidade já solicitada.
+
+Cada réplica percorre o ciclo de vida a seguir, sendo faturada do lançamento ao
+término:
+\begin{enumerate}
+  \item \textbf{inicialização}: o contêiner sobe e é registrado no grupo-alvo;
+  \item \textbf{verificação}: só entra no grupo após 5 \emph{health checks} TCP
+  bem-sucedidos com intervalo de 30~s~\cite{aws_nlb_healthchecks};
+  \item \textbf{ativa}: atende conexões novas;
+  \item \textbf{drenagem}: na retração, deixa de receber conexões novas e mantém
+  as existentes por até 300~s (\emph{deregistration delay}); as conexões ainda
+  abertas ao fim desse prazo são cortadas e contabilizadas~\cite{aws_nlb_dereg}.
+\end{enumerate}
+O grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
+da capacidade medida de uma réplica: uma varredura de concorrência identifica o
+joelho de saturação (maior concorrência que mantém 99\% de sucesso e
+p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse joelho
+(\res{limiares medidos}).
+
+\subsection{Modelo de custo}
+
+O custo acumulado em uma rodada é dado pela \Eq{custo}:
+\begin{equation}
+\begin{split}
+C ={}& \sum_k p_{vm}\,R_{fat}(t_k)\,\Delta t \\
+ &+ \sum_k p_{lcu}\max\!\Big(\tfrac{C_{at}}{d_{at}},\tfrac{R_{nov}}{d_{nov}},\tfrac{G_h}{d_{G}}\Big)\Delta t \\
+ &+ p_{bw}\sum_k B_{sai}(t_k),
+\end{split}
+\label{eq:custo}
+\end{equation}
+em que $R_{fat}$ conta toda réplica viva (em inicialização, ativa ou em
+drenagem), $C_{at}$ e $R_{nov}$ são as conexões ativas e novas por segundo no
+balanceador, $G_h$ é o volume processado por hora e $B_{sai}$ os bytes enviados
+aos clientes (a entrada não é cobrada). Uma réplica que vive menos que o
+\emph{quantum} mínimo de 60~s é cobrada pelo \emph{quantum} inteiro, o que
+distingue economicamente um Yo-Yo de um ataque sustentado. O perfil de
+referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h, NLB a
+US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
+novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída.
+Perfis com ALB, Azure e GCP servem à análise de sensibilidade. A cobrança fixa
+por hora do balanceador é omitida, pois é igual com e sem ataque e se cancela
+no sobrecusto. \pend{conferir os preços contra a calculadora pública na data da
+campanha.}
+
+\subsection{Tráfego legítimo}
+
+O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP seguem um
+gerador analítico no estilo do SURGE~\cite{barford1998surge}, com sessões sobre
+conexões \emph{keep-alive}, tempos de pensamento de cauda pesada, tamanhos de
+objeto com distribuição de Zipf e uma fração de requisições POST, para que a
+mera presença de POST não separe o tráfego legítimo do Slow POST. Os perfis
+(navegação, e-mail, impressão e misto) reproduzem a cadência dos comportamentos
+do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
+mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
+na faixa dos \emph{players} reais, repetição do vídeo até o fim da rodada e
+novas tentativas por segmento. Cada cliente combina a semente da rodada com seu
+identificador, o que torna a frota determinística sem que os clientes sejam
+idênticos. \pend{composição final da frota (quantidade por perfil).}
+
+\subsection{Ataque}
+
+O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o IP virtual,
+nas variantes Slowloris e Slow POST, com abertura de 50 conexões/s e envio de
+dados a cada 3~s. A intensidade é o número de conexões simultâneas por
+atacante, varrida numa grade que inclui a região próxima ao limiar de expansão.
+No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo: com as
+regras acima, levar o grupo de 1 a 3 réplicas exige ao menos 690~s de ataque e
+trazê-lo de volta exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
+de 720~s ligados e 1.620~s desligados. Pulsos mais curtos degeneram num ataque
+sustentado, pois o grupo nunca chega a retrair. O atacante registra o horário
+real de cada pulso, usado para separar as fases nas métricas.
+
+\pend{atacante mimético: fluxos amostrados do gerador legítimo e pulsados a
+partir de poucas origens, com parâmetro contínuo de mimetismo de 0 (Slowloris
+puro) a 1 (indistinguível por fluxo) e número de origens variado à parte.
+Definir a métrica de distância entre distribuições (Wasserstein ou
+Kolmogorov--Smirnov por atributo).}
+
+\subsection{Rotulagem}
+
+O rótulo é atribuído pela faixa de IP e verifica as duas extremidades do fluxo,
+pois uma conexão lenta cortada na rotação do \emph{pcap} perde o SYN e o
+CICFlowMeter pode inverter origem e destino. Fragmentos da mesma conexão são
+consolidados num registro por conexão, e fluxos com duração negativa, artefato
+conhecido do CICFlowMeter, são descartados.
+
+\subsection{Família de detectores}
+
+Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
+\begin{itemize}
+  \item \textbf{D1 --- anomalia por fluxo}: distância de
+  Mahalanobis~\cite{mahalanobis1936distance} de cada conexão à distribuição
+  legítima, sobre duração, pacotes por sentido, bytes/s, pacotes/s, média e
+  desvio do tempo entre chegadas e tamanho médio de pacote (com
+  $\log(1+x)$ nos atributos de cauda longa) e covariância com encolhimento de
+  Ledoit--Wolf~\cite{ledoit2004covariance};
+  \item \textbf{D2 --- anomalia por janela}: para cada janela deslizante de
+  duração $j$, o vetor com o número de conexões, o número e a fração de
+  conexões lentas, a mediana do log da duração e o número de origens
+  distintas, pontuado pela distância de Mahalanobis;
+  \item \textbf{D4 --- atribuição de origem}: para cada janela, o número de
+  conexões da origem mais ativa.
+\end{itemize}
+Um ataque evade a família apenas quando evade todos os detectores.
+\pend{D3 supervisionado está fora do escopo; ver \Sec{ameacas}.}
+
+\subsection{Protocolo estatístico}
+
+As rodadas legítimas são divididas em conjuntos disjuntos de treino,
+calibração e teste. O limiar de cada detector é o quantil $1-\alpha$ dos
+escores das janelas legítimas de calibração, com $\alpha = 1\%$, e todos os
+detectores são comparados nesse ponto de operação. Reportamos \ac{AUC} e taxa de
+detecção com 1\% de \ac{FPR} por janela e, por pulso, a fração de rodadas
+em que ao menos uma janela do pulso dispara e a latência até o primeiro alarme.
+Cada ponto da grade é executado com pelo menos \res{5} sementes, e as métricas
+trazem intervalo de confiança de 95\% por \emph{bootstrap} percentil sobre as
+rodadas~\cite{efron1993bootstrap}. Cada rodada grava um manifesto com o
+\emph{hash} do commit, a semente e a configuração efetiva; rodadas com
+alterações locais não versionadas ou captura incompleta são refeitas. As
+métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
+
+\subsection{Métricas econômicas e de dano}
+
+\begin{itemize}
+  \item \textbf{\Ac{NCO}}:
+  $NCO = (C_{ataque} - C_{leg})/C_{leg}$, em que $C_{leg}$ é o custo de uma
+  rodada sem atacante com a mesma semente, o que isola o custo atribuível ao
+  ataque do escalonamento causado pela carga legítima.
+  \item \textbf{\Ac{EAF}}: $EAF$, o sobrecusto da vítima
+  por unidade de recurso do atacante, inspirado na potência dos ataques
+  RoQ~\cite{guirguis2004roq}. \pend{definição final de custo do atacante:
+  bytes enviados ou conexões-segundo mantidas.}
+  \item \textbf{Desperdício}: fração dos réplica-segundos faturados que cai nas
+  fases desligadas do Yo-Yo ou em inicialização e drenagem.
+  \item \textbf{Dano ao usuário}: taxa de sucesso (2xx/3xx), percentis
+  p50/p95/p99 da latência, conexões cortadas na drenagem e, para o
+  \emph{streaming}, interrupções de reprodução e qualidade média, separados por
+  fase do ataque.
+\end{itemize}

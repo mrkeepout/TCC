@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, Response
 
+import edos_rodadas
+
 app = Flask(__name__)
 
 # Configurações do ambiente
@@ -22,11 +24,12 @@ METRICS_SCRIPT = BASE_DIR / 'edos_metrics.py'
 BENCHMARK_SCRIPT = BASE_DIR / 'edos_benchmark.py'
 BENCHMARK_JSON = BASE_DIR / 'flows' / 'benchmark.json'
 OVERRIDE_FILE = BASE_DIR / '.edos_overrides.py'
-COST_CSV = BASE_DIR / 'flows' / 'edos_cost.csv'
-COST_PLOT = BASE_DIR / 'flows' / 'edos_plot.png'
-METRICS_JSON = BASE_DIR / 'flows' / 'edos_metrics.json'
-# Config the run was started with; travels with the CSV into the history backup
-RUN_CONFIG = COST_CSV.with_suffix('.json')
+# Cada rodada grava em rodadas/<nome>_<AAAAMMDD_HHMMSS>/ (ver edos_rodadas.py).
+# Config que a GUI enviou para a rodada, salva na pasta dela.
+RUN_CONFIG_NAME = 'config_gui.json'
+# Antes das pastas por rodada, tudo ia para flows/ e a GUI guardava cópias
+# edos_cost_<data>.csv; essas rodadas antigas continuam no histórico.
+LEGACY_COST_CSV = BASE_DIR / 'flows' / 'edos_cost.csv'
 
 # Estado global da execução
 experiment_process = None
@@ -47,7 +50,27 @@ def run_experiment(config_data):
     """Gera o arquivo de override, executa o experimento e gera os gráficos ao final."""
     global experiment_process, experiment_active
     
-    # 1. Gerar o arquivo de override com os valores da GUI. repr() cobre str,
+    # 1. Pasta da rodada: <nome>_<AAAAMMDD_HHMMSS>, com o nome digitado na GUI
+    # ou, vazio, um nome montado a partir do ataque e da seed.
+    run_dir = None
+    try:
+        import importlib
+        import edos_config
+        importlib.reload(edos_config)
+        values = {k: getattr(edos_config, k) for k in (
+            'EXPERIMENT_NAME', 'RESULTS_DIR', 'ATTACK_MODE', 'SLOW_TEST',
+            'NUM_ATTACKERS', 'SEED') if hasattr(edos_config, k)}
+        values.update(config_data)
+        run_dir = edos_rodadas.new_run_dir(values)
+        config_data = dict(config_data, RUN_DIR=str(run_dir))
+        log_queue.put(f">>> [GUI] Pasta da rodada: {run_dir}\n")
+        with open(run_dir / RUN_CONFIG_NAME, 'w') as f:
+            json.dump(config_data, f, indent=2)
+    except Exception as e:
+        log_queue.put(f">>> [GUI] Aviso: não foi possível preparar a pasta da rodada "
+                      f"({e}); o edos.py vai criar uma.\n")
+
+    # 2. Gerar o arquivo de override com os valores da GUI. repr() cobre str,
     # número, bool, lista (FLEET) e dict (PRICING) como Python válido.
     override_content = ""
     for key, value in config_data.items():
@@ -55,37 +78,15 @@ def run_experiment(config_data):
 
     with open(OVERRIDE_FILE, 'w') as f:
         f.write(override_content)
-        
-    # Limpar CSV e PNG anteriores se existirem (histórico gerenciado pela GUI seria copiar antes)
-    # Obs: Como solicitado, salvar o histórico para não sobrescrever: 
-    # Podemos salvar o flows/ anterior anexando timestamp, mas para simplificar o plot
-    # vamos manter o flows/edos_cost.csv atual, e o frontend lida com os dados visualmente,
-    # ou fazemos o backup dos resultados antigos.
-    timestamp_str = time.strftime("%Y%m%d_%H%M%S")
-    if COST_CSV.exists():
-        backup_csv = BASE_DIR / 'flows' / f'edos_cost_{timestamp_str}.csv'
-        COST_CSV.rename(backup_csv)
-    if COST_PLOT.exists():
-        backup_plot = BASE_DIR / 'flows' / f'edos_plot_{timestamp_str}.png'
-        COST_PLOT.rename(backup_plot)
-    if RUN_CONFIG.exists():
-        RUN_CONFIG.rename(BASE_DIR / 'flows' / f'edos_cost_{timestamp_str}.json')
-    # Back up the previous run's derived metrics so it stays paired with its CSV.
-    if METRICS_JSON.exists():
-        METRICS_JSON.rename(BASE_DIR / 'flows' / f'edos_metrics_{timestamp_str}.json')
-    try:
-        with open(RUN_CONFIG, 'w') as f:
-            json.dump(config_data, f)
-    except OSError as e:
-        log_queue.put(f">>> [GUI] Aviso: não foi possível salvar a config da rodada: {e}\n")
 
-    # 2. Executar edos.py
+    # 3. Executar edos.py (que, ao terminar, já gera o gráfico e as métricas na pasta)
     log_queue.put(">>> [GUI] Iniciando experimento EDoS...\n")
     try:
         # Nota: Assume que o Flask foi iniciado com sudo, ou que o usuário tem sudo sem senha.
         # Já como root, roda o edos.py direto: com sudo no meio, o SIGINT do botão
         # "parar" vai para o sudo, que não o repassa ao edos.py (ele roda num pty próprio).
-        cmd = ["python3", "-u", str(EDOS_SCRIPT)]
+        # --gui-overrides: only a run started here applies .edos_overrides.py.
+        cmd = ["python3", "-u", str(EDOS_SCRIPT), "--gui-overrides"]
         if os.geteuid() != 0:
             cmd = ["sudo"] + cmd
             log_queue.put(">>> [GUI] Aviso: GUI sem root; o botão de parar pode não funcionar. "
@@ -113,16 +114,20 @@ def run_experiment(config_data):
         if OVERRIDE_FILE.exists():
             OVERRIDE_FILE.unlink()
         
-        # 3. Gerar os gráficos e as métricas derivadas se o CSV foi criado
-        if COST_CSV.exists():
-            log_queue.put(">>> [GUI] Gerando gráficos com plot_edos.py...\n")
-            subprocess.run(["python3", str(PLOT_SCRIPT)], cwd=str(BASE_DIR), capture_output=True)
-            log_queue.put(">>> [GUI] Calculando métricas derivadas (NCO / EAF / W_yoyo / QoS)...\n")
-            m = subprocess.run(["python3", str(METRICS_SCRIPT)], cwd=str(BASE_DIR),
-                               capture_output=True, text=True)
-            for line in (m.stdout or '').splitlines():
-                log_queue.put(line + "\n")
-            log_queue.put(">>> [GUI] Resultados prontos para visualização.\n")
+        # 4. Se o edos.py morreu antes de gerar gráfico/métricas, gera aqui.
+        if run_dir is not None and (run_dir / 'edos_cost.csv').exists():
+            args = ["--run-dir", str(run_dir)]
+            if not (run_dir / 'edos_plot.png').exists():
+                log_queue.put(">>> [GUI] Gerando gráficos com plot_edos.py...\n")
+                subprocess.run(["python3", str(PLOT_SCRIPT)] + args,
+                               cwd=str(BASE_DIR), capture_output=True)
+            if not (run_dir / 'edos_metrics.json').exists():
+                log_queue.put(">>> [GUI] Calculando métricas derivadas (NCO / EAF / W_yoyo / QoS)...\n")
+                m = subprocess.run(["python3", str(METRICS_SCRIPT)] + args,
+                                   cwd=str(BASE_DIR), capture_output=True, text=True)
+                for line in (m.stdout or '').splitlines():
+                    log_queue.put(line + "\n")
+            log_queue.put(f">>> [GUI] Resultados prontos para visualização em {run_dir}\n")
         
         with experiment_lock:
             experiment_process = None
@@ -139,7 +144,7 @@ def run_benchmark(config_data):
         f.write(override)
     log_queue.put(">>> [GUI] Iniciando benchmark de capacidade da réplica...\n")
     try:
-        cmd = ["python3", "-u", str(BENCHMARK_SCRIPT)]
+        cmd = ["python3", "-u", str(BENCHMARK_SCRIPT), "--gui-overrides"]
         if os.geteuid() != 0:
             cmd = ["sudo"] + cmd
             log_queue.put(">>> [GUI] Aviso: GUI sem root; inicie com 'sudo python3 edos_gui.py'.\n")
@@ -194,8 +199,10 @@ def index():
 @app.route('/api/defaults', methods=['GET'])
 def get_defaults():
     """Lê os padrões diretamente importando o edos_config.py (sem overrides aplicados)."""
-    # Remove overrides antigos se ficaram para trás por algum crash
-    if OVERRIDE_FILE.exists():
+    # Remove overrides antigos se ficaram para trás por algum crash -- mas não
+    # o da rodada em curso: abrir/recarregar a página durante um experimento
+    # apagava o arquivo que ele estava usando.
+    if OVERRIDE_FILE.exists() and not experiment_active:
         OVERRIDE_FILE.unlink()
         
     import importlib
@@ -207,16 +214,27 @@ def get_defaults():
         'FLEET': getattr(edos_config, 'FLEET',
                          [{'profile': 'mixed', 'count': 2}]),
         'SEED': getattr(edos_config, 'SEED', 1337),
+        'EXPERIMENT_NAME': getattr(edos_config, 'EXPERIMENT_NAME', ''),
         'NUM_ATTACKERS': getattr(edos_config, 'NUM_ATTACKERS', 2),
         'MIN_REPLICAS': getattr(edos_config, 'MIN_REPLICAS', 1),
         'MAX_REPLICAS': getattr(edos_config, 'MAX_REPLICAS', 3),
         'SCALE_UP_CONN': getattr(edos_config, 'SCALE_UP_CONN', 50),
         'SCALE_DOWN_CONN': getattr(edos_config, 'SCALE_DOWN_CONN', 10),
         'TICK_SECONDS': getattr(edos_config, 'TICK_SECONDS', 5),
-        'COOLDOWN_SECONDS': getattr(edos_config, 'COOLDOWN_SECONDS', 10),
-        # Phase 2 realism.
-        'WARMUP_SECONDS': getattr(edos_config, 'WARMUP_SECONDS', 30),
-        'DRAIN_TIMEOUT_SECONDS': getattr(edos_config, 'DRAIN_TIMEOUT_SECONDS', 30),
+        'COOLDOWN_SECONDS': getattr(edos_config, 'COOLDOWN_SECONDS', 300),
+        # EC2 Auto Scaling + NLB semantics (sources in edos_config.AUTOSCALER_SOURCES).
+        'WARMUP_SECONDS': getattr(edos_config, 'WARMUP_SECONDS', 0),
+        'DRAIN_TIMEOUT_SECONDS': getattr(edos_config, 'DRAIN_TIMEOUT_SECONDS', 300),
+        'METRIC_PERIOD_S': getattr(edos_config, 'METRIC_PERIOD_S', 60),
+        'SCALE_OUT_EVAL_PERIODS': getattr(edos_config, 'SCALE_OUT_EVAL_PERIODS', 3),
+        'SCALE_DOWN_STABILIZATION_S': getattr(edos_config, 'SCALE_DOWN_STABILIZATION_S', 900),
+        'HC_INTERVAL_S': getattr(edos_config, 'HC_INTERVAL_S', 30),
+        'HC_HEALTHY_THRESHOLD': getattr(edos_config, 'HC_HEALTHY_THRESHOLD', 5),
+        'MAX_COUNTS_DRAINING': getattr(edos_config, 'MAX_COUNTS_DRAINING', False),
+        'DRAIN_EARLY_ON_ZERO_CONNS': getattr(edos_config, 'DRAIN_EARLY_ON_ZERO_CONNS', False),
+        'TERMINATION_POLICY': getattr(edos_config, 'TERMINATION_POLICY', 'Default'),
+        'CLIENT_BW_MBIT': getattr(edos_config, 'CLIENT_BW_MBIT', 120),
+        'PYDASH_MAX_BUFFER_S': getattr(edos_config, 'PYDASH_MAX_BUFFER_S', 20),
         'PRICING': getattr(edos_config, 'PRICING', {}),
         'PRICING_CLOUD': getattr(edos_config, 'PRICING_CLOUD', 'aws'),
         'PRICING_PROFILES': getattr(edos_config, 'PRICING_PROFILES', {}),
@@ -225,9 +243,20 @@ def get_defaults():
         'SLOW_CONNS': getattr(edos_config, 'SLOW_CONNS', 200),
         'SLOW_RATE': getattr(edos_config, 'SLOW_RATE', 50),
         'SLOW_INTERVAL': getattr(edos_config, 'SLOW_INTERVAL', 10),
-        'PULSE_ON': getattr(edos_config, 'PULSE_ON', 20),
-        'PULSE_OFF': getattr(edos_config, 'PULSE_OFF', 20),
+        'PULSE_ON': getattr(edos_config, 'PULSE_ON', 720),
+        'PULSE_OFF': getattr(edos_config, 'PULSE_OFF', 1620),
         'EXPERIMENT_DURATION': getattr(edos_config, 'EXPERIMENT_DURATION', 0),
+        'PYDASH_SOURCE_DIR': getattr(
+            edos_config, 'PYDASH_SOURCE_DIR', ''),
+        'PYDASH_MEDIA_DIR': getattr(edos_config, 'PYDASH_MEDIA_DIR', ''),
+        'PYDASH_MPD_FILE': getattr(
+            edos_config, 'PYDASH_MPD_FILE', 'manifest.mpd'),
+        'PYDASH_MEDIA_URL_PATH': getattr(
+            edos_config, 'PYDASH_MEDIA_URL_PATH', 'dash'),
+        'PYDASH_R2A_ALGORITHM': getattr(
+            edos_config, 'PYDASH_R2A_ALGORITHM', 'R2A_AverageThroughput'),
+        'PYDASH_TRAFFIC_SHAPING': getattr(
+            edos_config, 'PYDASH_TRAFFIC_SHAPING', False),
         'subnet': getattr(edos_config, 'subnet', '192.168.100.'),
         'mask': getattr(edos_config, 'mask', 24),
         'TARGET_PORT': getattr(edos_config, 'TARGET_PORT', 80)
@@ -295,27 +324,45 @@ def stream_logs():
     return Response(generate(), mimetype='text/event-stream')
 
 FLOWS_DIR = BASE_DIR / 'flows'
-# Backups of past runs, written by run_experiment() before each new run.
+# Cópias de rodadas antigas (antes das pastas por rodada), mantidas no histórico.
 HISTORY_GLOB = 'edos_cost_*.csv'
 
 
-def _resolve_cost_csv(name):
-    """Map a client-supplied history name to a safe path inside flows/.
+def _results_root():
+    import importlib
+    import edos_config
+    importlib.reload(edos_config)
+    return edos_rodadas.results_root(getattr(edos_config, 'RESULTS_DIR', None))
 
-    Returns the current-run CSV when name is falsy, or a validated backup path.
-    Raises ValueError if the name tries to escape flows/ or does not exist.
+
+def _resolve_cost_csv(name):
+    """Map a client-supplied history name to a safe cost CSV path.
+
+    Sem nome: a rodada mais recente. Com nome: uma pasta de rodada em rodadas/
+    ou, para rodadas antigas, uma cópia edos_cost_<data>.csv em flows/.
+    Raises ValueError if the name tries to escape those folders or does not exist.
     """
+    root = _results_root()
     if not name:
-        return COST_CSV
-    # Only accept a bare filename that matches our own backup pattern; never a
-    # path, so a crafted `name` can't read arbitrary files off the host.
-    if '/' in name or '\\' in name or not name.startswith('edos_cost_') \
-            or not name.endswith('.csv'):
+        latest = edos_rodadas.latest_run_dir(root)
+        return (latest / 'edos_cost.csv') if latest else LEGACY_COST_CSV
+    # Only accept a bare name, never a path, so a crafted `name` can't read
+    # arbitrary files off the host.
+    if '/' in name or '\\' in name or name in ('.', '..'):
         raise ValueError('Nome de histórico inválido.')
-    path = (FLOWS_DIR / name).resolve()
-    if path.parent != FLOWS_DIR.resolve() or not path.exists():
+    if name.startswith('edos_cost_') and name.endswith('.csv'):
+        path = (FLOWS_DIR / name).resolve()
+        if path.parent != FLOWS_DIR.resolve() or not path.exists():
+            raise ValueError('Histórico não encontrado.')
+        return path
+    run_dir = (root / name).resolve()
+    if run_dir.parent != root.resolve() or not (run_dir / 'edos_cost.csv').exists():
         raise ValueError('Histórico não encontrado.')
-    return path
+    return run_dir / 'edos_cost.csv'
+
+
+def _is_run_dir_csv(csv_path):
+    return csv_path.name == 'edos_cost.csv' and csv_path.parent != FLOWS_DIR
 
 
 # Config keys the results view needs to explain a run.
@@ -329,17 +376,27 @@ _RUN_KEYS = {
 def _run_config(csv_path):
     """Config a run used: its saved JSON if present, else the current edos_config.
 
+    Numa pasta de rodada: config_gui.json ou, rodando sem GUI, a config efetiva
+    do run_manifest.json. Rodadas antigas usam o .json ao lado da cópia do CSV.
     Runs recorded before the JSON existed fall back to the current defaults, so
     the thresholds shown for them may not match what was actually used.
     """
-    cfg_path = csv_path.with_suffix('.json')
+    if _is_run_dir_csv(csv_path):
+        candidates = [(csv_path.parent / RUN_CONFIG_NAME, None),
+                      (csv_path.parent / 'run_manifest.json', 'config')]
+    else:
+        candidates = [(csv_path.with_suffix('.json'), None)]
     source, values = 'current', {}
-    if cfg_path.exists():
+    for cfg_path, key in candidates:
+        if not cfg_path.exists():
+            continue
         try:
             with open(cfg_path) as f:
-                values = json.load(f)
+                data = json.load(f)
+            values = data.get(key, {}) if key else data
             source = 'run'
-        except (OSError, ValueError):
+            break
+        except (OSError, ValueError, AttributeError):
             values = {}
     if source == 'current':
         import importlib
@@ -459,8 +516,8 @@ def _read_cost_csv(path):
 def _load_metrics(csv_path):
     """Find the derived-metrics JSON paired with a cost CSV (current run or a
     timestamped backup) and return it, or None if absent."""
-    if csv_path == COST_CSV:
-        mpath = METRICS_JSON
+    if _is_run_dir_csv(csv_path) or csv_path == LEGACY_COST_CSV:
+        mpath = csv_path.parent / 'edos_metrics.json'
     else:
         # edos_cost_<ts>.csv -> edos_metrics_<ts>.json
         name = csv_path.name.replace('edos_cost_', 'edos_metrics_')
@@ -486,6 +543,8 @@ def get_results():
     try:
         payload = _read_cost_csv(path)
         payload['metrics'] = _load_metrics(path)
+        if _is_run_dir_csv(path):
+            payload['run_dir'] = str(path.parent)
         return jsonify(payload)
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
@@ -495,8 +554,20 @@ def get_results():
 
 @app.route('/api/history', methods=['GET'])
 def get_history():
-    """List past runs (backup CSVs) with lightweight summary metadata."""
+    """List past runs (pastas em rodadas/ e cópias antigas em flows/) with
+    lightweight summary metadata."""
     runs = []
+    for run_dir in edos_rodadas.list_runs(_results_root()):
+        path = run_dir / 'edos_cost.csv'
+        if not path.exists():
+            continue
+        info = edos_rodadas.parse_run_dir(run_dir)
+        entry = {'file': run_dir.name, 'name': info['name'], 'label': info['label']}
+        try:
+            entry['summary'] = _read_cost_csv(path)['summary']
+        except Exception:
+            entry['summary'] = None
+        runs.append(entry)
     for path in sorted(FLOWS_DIR.glob(HISTORY_GLOB), reverse=True):
         # Filename shape: edos_cost_YYYYMMDD_HHMMSS.csv
         stamp = path.stem[len('edos_cost_'):]
@@ -506,7 +577,7 @@ def get_history():
             label = time.strftime('%d/%m/%Y %H:%M:%S', dt)
         except ValueError:
             pass
-        entry = {'file': path.name, 'label': label}
+        entry = {'file': path.name, 'name': '(rodada antiga em flows/)', 'label': label}
         try:
             entry['summary'] = _read_cost_csv(path)['summary']
         except Exception:

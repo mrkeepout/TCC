@@ -19,6 +19,8 @@ Este trabalho estende o **[Lightweight SDN Testbed (LST 2.0)](https://sol.sbc.or
 
 Para o cenário ser EDoS de verdade, o testbed ganhou dois ingredientes que o LST 2.0 não tinha nativamente: **elasticidade** (um *autoscaler* que provisiona/remove réplicas sob demanda) e **medição de custo** (contabilização de *réplica-segundos* — a "conta" da nuvem). A arquitetura completa está em [`lst2.0/demonstration/README_EDOS.md`](lst2.0/demonstration/README_EDOS.md).
 
+O testbed também inclui, como recurso opcional **desligado por padrão**, um perfil benigno de **pyDash** que executa contra mídia DASH local servida pelas réplicas elásticas (ligue com `PYDASH_ENABLED = True`, uma entrada `{'profile': 'pydash', 'count': 1}` no `FLEET` e as variáveis de ambiente `PYDASH_SOURCE_DIR=/caminho/para/pydash` e `PYDASH_MEDIA_DIR=/caminho/para/conteudo-dash`). A referência e os requisitos de mídia estão em [`lst2.0/demonstration/README_EDOS.md`](lst2.0/demonstration/README_EDOS.md).
+
 ---
 
 ## Estrutura do repositório
@@ -218,12 +220,20 @@ Na primeira vez, a instanciação demora mais porque as imagens são baixadas do
 Hub. Para encerrar, pressione **CTRL+C uma vez** — o experimento derruba todos os
 containers, gera o relatório de fluxos e imprime o resumo de custo.
 
-Após o run, para gerar o gráfico da linha do tempo e as métricas derivadas:
+Cada rodada grava tudo numa pasta própria,
+`rodadas/<nome>_<AAAAMMDD_HHMMSS>/` (o nome vem do campo **Nome do experimento**
+da GUI ou de `EXPERIMENT_NAME`; vazio, vira algo como
+`yoyo-slowloris-2atk-seed1337`). Ao encerrar, o `edos.py` já gera o gráfico e as
+métricas derivadas nessa pasta. Para recalcular depois:
 
 ```bash
-python3 plot_edos.py       # flows/edos_plot.png (réplicas, conexões, custo)
-python3 edos_metrics.py    # flows/edos_metrics.json (NCO / EAF / W_yoyo + QoS)
+python3 plot_edos.py   --run-dir rodadas/<rodada>   # edos_plot.png (réplicas, conexões, custo)
+python3 edos_metrics.py --run-dir rodadas/<rodada>  # edos_metrics.json (NCO / EAF / W_yoyo + QoS)
 ```
+
+Sem `--run-dir`, os dois usam a rodada mais recente. O `edos_metrics.py` lê **só**
+a pasta da rodada e avisa se o número de `qos_l*.csv` não bater com a frota do
+manifesto.
 
 ### Calibrar os limiares do autoscaler
 
@@ -270,7 +280,13 @@ WARMUP=30s, DRAIN=30s, PULSE_ON=60s, PULSE_OFF=60s, EXPERIMENT_DURATION=360s` (3
 
 ## Saídas geradas
 
-- **`flows/edos_cost.csv`** — linha do tempo por tick. Colunas: `timestamp,
+Tudo abaixo fica em `rodadas/<nome>_<AAAAMMDD_HHMMSS>/` (exceto o `benchmark.json`,
+que continua em `flows/`). Além dos arquivos listados, a pasta tem `pcap/` (as
+capturas brutas do switch), `logs/` (`edos.log` do orquestrador e `lb.log`,
+`lN_client.log`, `aN_attacker.log` copiados dos containers), `edos_plot.png` e,
+quando a rodada vem da GUI, `config_gui.json`.
+
+- **`edos_cost.csv`** — linha do tempo por tick. Colunas: `timestamp,
   active_replicas` (réplicas **cobradas** = warming+active+draining)`, active_conns,
   cumulative_cost` (compatíveis com o `plot_edos.py`), mais as colunas da Fase 2:
   `warming, active, draining, new_conns_per_s, bytes_per_s, vm_cost, lcu_cost,
@@ -278,22 +294,22 @@ WARMUP=30s, DRAIN=30s, PULSE_ON=60s, PULSE_OFF=60s, EXPERIMENT_DURATION=360s` (3
 - **Resumo de custo** (impresso no `CTRL+C`) — eventos de scale-up/down,
   réplica-segundos (incluindo os cobrados pelo quantum mínimo) e o custo decomposto
   em **compute + LCU da ALB + banda**.
-- **`flows/final_report.csv`** — estatísticas de fluxo geradas pelo
+- **`final_report.csv`** — estatísticas de fluxo geradas pelo
   [CICFlowMeter](https://www.unb.ca/cic/research/applications.html), já
   **deduplicadas** (só a borda cliente↔LB; o hop interno LB↔réplica é descartado)
   e **rotuladas** na coluna `Label` por faixa de IP (`attack` p/ `.103–.254`,
   `benign` p/ `.51–.99`). O rótulo checa **os dois extremos** do fluxo, então uma
   conexão slow cortada pela rotação do pcap (direção invertida pelo CICFlowMeter)
   ainda é rotulada corretamente. Ver [`edos_labeling.py`](edos_labeling.py).
-- **`flows/run_manifest.json`** — manifesto do run (git SHA, timestamp, semente,
+- **`run_manifest.json`** — manifesto do run (git SHA, timestamp, semente,
   duração, frota expandida e a configuração efetiva), para o dataset ser
   regenerável e permitir o split Train/Test por run.
-- **`flows/qos_l*.csv`** — QoS por requisição de cada cliente benigno (latência,
+- **`qos_l*.csv`** — QoS por requisição de cada cliente benigno (latência,
   status HTTP e sucesso/erro), copiado para fora do container **antes** do
   teardown. É a dimensão de disponibilidade: o dano colateral do ataque sobre o
   usuário legítimo.
-- **`flows/edos_metrics.json`** — métricas derivadas (rode `python3 edos_metrics.py`
-  após o experimento): **NCO** (overhead de custo normalizado sobre o baseline),
+- **`edos_metrics.json`** — métricas derivadas (geradas ao fim da rodada;
+  `python3 edos_metrics.py --run-dir ...` recalcula): **NCO** (overhead de custo normalizado sobre o baseline),
   **EAF** (fator de amplificação econômica = dano por byte do atacante) e
   **W_yoyo** (fração de réplica-segundos desperdiçada nas fases `PULSE_OFF`), além
   de taxa de sucesso e percentis de latência do QoS (inclusive por fase ON/OFF).

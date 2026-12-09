@@ -29,8 +29,11 @@ import matplotlib.pyplot as plt
 
 DATA = Path("data"); OUT = Path("out"); OUT.mkdir(exist_ok=True)
 VIP = "192.168.100.10"
-ATTACKERS = {"1atk": {"192.168.100.71"},
-             "2atk": {"192.168.100.71", "192.168.100.72"}}
+# Ground truth do atacante POR FAIXA de IP (robusto a qual rodada é usada).
+# edos_config: atacantes ocupam .103..254; clientes benignos .51..99.
+def is_attacker(src_ip):
+    octet = pd.to_numeric(src_ip.astype(str).str.rsplit(".", n=1).str[-1], errors="coerce")
+    return (octet >= 103) & (octet <= 254)
 TS_FMT = "%d/%m/%Y %I:%M:%S %p"
 SLOW_BYTES = 1000           # requisição "lenta": Flow Bytes/s abaixo disso
 WIN = "10s"
@@ -104,7 +107,7 @@ def main():
     res["flow_threshold_chi2_99"] = float(thr)
     for name in ("1atk", "2atk"):
         s = score_flows(runs[name], mu, VI)
-        y = s["Src IP"].astype(str).isin(ATTACKERS[name]).astype(int).values
+        y = is_attacker(s["Src IP"]).astype(int).values
         yhat = (s["d2"].values > thr).astype(int)
         res.setdefault("flow", {})[name] = {
             "n": int(len(y)), "auc": float(roc_auc_score(y, s["d2"].values)),
@@ -197,7 +200,7 @@ def fig_roc(runs, mu, VI):
     fig, ax = plt.subplots(figsize=(4.6, 4.4))
     for name, c in [("1atk", "#F58518"), ("2atk", RED)]:
         s = score_flows(runs[name], mu, VI)
-        y = s["Src IP"].astype(str).isin(ATTACKERS[name]).astype(int).values
+        y = is_attacker(s["Src IP"]).astype(int).values
         fpr, tpr, _ = roc_curve(y, s["d2"].values)
         ax.plot(fpr, tpr, c=c, label=f"{name} (AUC={roc_auc_score(y, s['d2'].values):.2f})")
     ax.plot([0, 1], [0, 1], "k--", lw=.8)
