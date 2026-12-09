@@ -840,8 +840,13 @@ def analyze(flows_dir, baseline_dir=None, trim_start=None, trim_end=None,
         # the same length: both windows are cut to the shorter one (end moved
         # back, snapped to a tick) before subtracting the costs.
         common = min(win['length_s'], bwin['length_s'])
-        awin_p = shorten_window(cost, win, common)
-        bwin_p = shorten_window(bcost, bwin, common)
+        awin_p, bwin_p = win, bwin
+        for _ in range(4):   # ticks are irregular: snap both until they agree
+            awin_p = shorten_window(cost, awin_p, common)
+            bwin_p = shorten_window(bcost, bwin_p, common)
+            common = min(awin_p['length_s'], bwin_p['length_s'])
+            if abs(awin_p['length_s'] - bwin_p['length_s']) <= tick:
+                break
         acomp = cost_in_window(cost, awin_p)
         bcomp = cost_in_window(bcost, bwin_p)
         extra = paired_cost(acomp, bcomp)

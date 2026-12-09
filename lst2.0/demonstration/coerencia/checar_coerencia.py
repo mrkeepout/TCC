@@ -293,11 +293,15 @@ def conferir_rodada(rep, d, ataque):
             on = _pulsos(d)
             if warm and on:
                 atraso = warm[0] - on[0][0]
+                # 3 datapoints de 60 s; o 1º pode já contar como "alto" se o
+                # pulso cobre a maior parte dele (média do período), então o
+                # mínimo é ~2 períodos e meio.
                 lo = cfg.get('SCALE_OUT_EVAL_PERIODS', 3) * cfg.get('METRIC_PERIOD_S', 60)
-                rep.check(lo - 10 <= atraso <= lo + 2 * cfg.get('METRIC_PERIOD_S', 60),
+                lo_min = lo - cfg.get('METRIC_PERIOD_S', 60)
+                rep.check(lo_min <= atraso <= lo + 2 * cfg.get('METRIC_PERIOD_S', 60),
                           f"1º scale-out {atraso:.0f}s após o 1º pulso "
-                          f"(esperado {lo}-{lo + 120}s: 3 datapoints de 60 s)",
-                          f"1º scale-out {atraso:.0f}s após o 1º pulso (esperado {lo}-{lo + 120}s)",
+                          f"(esperado {lo_min}-{lo + 120}s: 3 datapoints de 60 s)",
+                          f"1º scale-out {atraso:.0f}s após o 1º pulso (esperado {lo_min}-{lo + 120}s)",
                           nivel='AVISO')
                 ativo = [ti for ti, c in zip(t, C)
                          if ti > warm[0] and num(c.get('active'), 0) >= 2]
