@@ -5,6 +5,7 @@ Dois scripts:
 | Script | Faz |
 |---|---|
 | `montar_dados.py` | lê as pastas `rodadas/` (benignas + ataques), roda o detector por janela e grava uma linha por pulso × detector × janela j |
+| `medir_iat.py` | mede o intervalo entre conexões dos clientes legítimos e a vida das conexões do atacante (timeout efetivo do servidor), para centrar os valores de Δt |
 | `plot_deteccao_furtividade.py` | desenha a figura: (a) P(detecção por pulso) com FPR fixa × furtividade, uma curva por j; (b) sobrecusto pareado (NCO) no mesmo eixo; (c) opcional, latência do 1º alarme × 1º scale-out |
 
 ```bash
@@ -49,8 +50,10 @@ python3 plot_deteccao_furtividade.py --demo --latencia   # só o layout, carimba
   features, inclui nº de origens), treinado só em benignas;
 - limiar no percentil (1 − FPR) de benignas **fora do treino** (leave-one-run-out);
   FPR alvo padrão 1 %, e a FPR medida aparece na figura;
-- unidade = **pulso** (detectado se alguma janela sobreposta alarma), com IC de
-  95 % de Wilson sobre pulsos × seeds;
+- unidade = **trecho de 60 s** dentro do pulso (`--unidade segmento`, padrão;
+  só janelas inteiramente dentro do trecho, então j ≤ 60 s) ou o pulso inteiro
+  (`--unidade pulso`); IC de 95 % de Wilson sobre trechos × seeds. A FPR é
+  medida nas benignas com trechos do mesmo tamanho;
 - `--modo causal` (padrão): a conexão só entra na janela quando termina, que é
   quando um detector real a conheceria. `--modo retrospectivo` reproduz o
   critério da branch do Jefferson, para comparar;

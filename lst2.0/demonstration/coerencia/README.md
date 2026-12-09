@@ -81,3 +81,18 @@ python3 -m pytest -q lst2.0/demonstration/coerencia/test_checar_coerencia.py
 
 Monta um par S1/S2 sintético, roda o `edos_metrics` de verdade e confere que o
 checador aprova o par coerente e reprova captura duplicada e lb.log ausente.
+
+## Depois do smoke test: varredura Δt × j
+
+Decidida em 09/12: 7 valores de Δt (`SLOW_INTERVAL` = 1, 2, 4, 8, 15, 30, 60 s)
+× 5 seeds + 5 benignas (seeds 1–5), 15 min cada, ~13 h de máquina. Cada rodada
+é a S2 mudando só seed e Δt; a benigna de mesma seed é o par do NCO/EAF. A
+janela j do detector não precisa de rodada (é calculada depois).
+
+```bash
+python3 detection/furtividade/medir_iat.py lst2.0/demonstration/rodadas/smoke-s1-benigna_* \
+    lst2.0/demonstration/rodadas/smoke-s2-yoyo_*      # centra os Δt (IAT benigno, timeout do servidor)
+sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh plano   # lista as 40 rodadas
+sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh         # roda (retomável)
+DTS="1 2 4 8 15 30 60" SEEDS="1 2" sudo -E bash .../varredura_dt.sh  # só um pedaço (ex.: 1ª noite)
+```

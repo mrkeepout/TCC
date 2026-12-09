@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Varredura Δt × j para a figura detecção × furtividade (decidida em 09/12:
+# 7 valores de Δt × 5 seeds + 5 benignas, 15 min cada, ~13 h de máquina).
+#
+# Δt = SLOW_INTERVAL (slowhttptest -i). A janela j do detector NÃO precisa de
+# rodada: é calculada depois pelo detection/furtividade/montar_dados.py.
+# Cada rodada é idêntica à S2 do smoke test, mudando só SEED e SLOW_INTERVAL;
+# a benigna de mesma seed é o par do NCO/EAF daquela rodada.
+#
+# Retomável: rodada com edos_metrics.json pronto é pulada. Pode interromper
+# (CTRL+C entre rodadas) e chamar de novo.
+#
+# Uso (WSL, root, depois do smoke test passar):
+#   export PYDASH_SOURCE_DIR=... PYDASH_MEDIA_DIR=...
+#   sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh            # tudo
+#   DTS="1 2 4" SEEDS="1 2" sudo -E bash .../varredura_dt.sh                # um pedaço
+#   sudo -E bash .../varredura_dt.sh plano                                  # só lista
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEMO="$(cd "$HERE/.." && pwd)"
+PY="${PYTHON:-python3}"
+OVR="$DEMO/.edos_overrides.py"
+DTS="${DTS:-1 2 4 8 15 30 60}"
+SEEDS="${SEEDS:-1 2 3 4 5}"
+DUR="${DUR:-900}"
+
+pronta() { ls -1d "$DEMO"/rodadas/"$1"_*/edos_metrics.json >/dev/null 2>&1; }
+pasta()  { ls -1dt "$DEMO"/rodadas/"$1"_* 2>/dev/null | head -n1; }
+
+override() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
+  cat > "$OVR" <<PY
+EXPERIMENT_NAME = '$1'
+SEED = $2
+NUM_ATTACKERS = $3
+ATTACK_MODE = 'yoyo'
+SLOW_TEST = 'slowloris'
+SLOW_INTERVAL = $4
+PULSE_ON = 720
+PULSE_OFF = 1620
+FLEET = [
+    {'profile': 'mixed',    'count': 2},
+    {'profile': 'browsing', 'count': 1},
+    {'profile': 'mailing',  'count': 1},
+    {'profile': 'pydash',   'count': 1},
+]
+PYDASH_ENABLED = True
+CLIENT_BW_MBIT = 120
+EXPERIMENT_DURATION = $DUR
+PY
+}
+
+rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
+  if pronta "$1"; then echo "-- $1 já feita, pulando"; return; fi
+  [ -e "$OVR" ] && { echo "ERRO: $OVR já existe (GUI aberta?)"; exit 1; }
+  override "$@"; trap 'rm -f "$OVR"' EXIT
+  echo "== $1 ($(date '+%d/%m %H:%M'))"
+  (cd "$DEMO" && "$PY" edos.py --gui-overrides) || true
+  rm -f "$OVR"; trap - EXIT
+  docker ps -aq --filter name='^(lb|br0|c1|cic|w[0-9]+|l[0-9]+|a[0-9]+)$' | xargs -r docker rm -f >/dev/null
+}
+
+plano() {
+  for s in $SEEDS; do echo "varredura-benigna-s$s"; done
+  for s in $SEEDS; do for dt in $DTS; do echo "varredura-dt$dt-s$s"; done; done
+}
+
+if [ "${1:-}" = "plano" ]; then
+  n=$(plano | wc -l); echo "$n rodadas de ${DUR}s (~$((n * (DUR + 300) / 3600)) h com conversão)"; plano; exit 0
+fi
+
+# 1) benignas primeiro (servem de par e de limiar)
+for s in $SEEDS; do rodar "varredura-benigna-s$s" "$s" 0 3; done
+# 2) ataques, seed por seed (interromper no meio deixa seeds completas)
+for s in $SEEDS; do
+  for dt in $DTS; do
+    nome="varredura-dt$dt-s$s"
+    rodar "$nome" "$s" 2 "$dt"
+    b="$(pasta "varredura-benigna-s$s")"; a="$(pasta "$nome")"
+    if [ -n "$b" ] && [ -n "$a" ] && [ ! -f "$a/edos_metrics_pareado.json" ]; then
+      (cd "$DEMO" && "$PY" edos_metrics.py --run-dir "$a" --baseline "$b" \
+          --out "$a/edos_metrics_pareado.json" >/dev/null) || echo "AVISO: métricas pareadas de $nome falharam"
+    fi
+  done
+done
+echo "== Varredura concluída. Próximo passo:"
+echo "python3 detection/furtividade/montar_dados.py --benignas $DEMO/rodadas/varredura-benigna-s* \\"
+echo "    --ataques $DEMO/rodadas/varredura-dt* --eixo SLOW_INTERVAL"

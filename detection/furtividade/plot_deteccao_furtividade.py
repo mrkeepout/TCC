@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Figura detecção × furtividade (o gráfico do quadro, para o artigo).
 
-Painel (a): probabilidade de detecção por pulso, com FPR fixo, em função da
+Painel (a): probabilidade de detecção por trecho de 60 s do pulso (ou por pulso), com FPR fixo, em função da
             furtividade do ataque; uma curva por janela j do detector, com
             IC de 95 % (Wilson) e a FPR medida nas benignas como referência.
 Painel (b): sobrecusto pareado (NCO) no mesmo eixo x: o quanto o ataque
@@ -124,7 +124,7 @@ def main(argv=None):
                       xycoords=('axes fraction', 'data'), ha='right', va='bottom',
                       fontsize=6.5, color=INK2)
     ax_d.set_ylim(-0.03, 1.03)
-    ax_d.set_ylabel('P(detecção por pulso)', fontsize=8, color=INK)
+    ax_d.set_ylabel('P(detecção)', fontsize=8, color=INK)
     ax_d.set_title('(a) Detecção com FPR fixa', fontsize=8.5, color=INK, loc='left')
     h, l = ax_d.get_legend_handles_labels()
     fig.legend(h, l, loc='upper center', bbox_to_anchor=(0.5, 1.13), ncol=len(js),
@@ -147,7 +147,9 @@ def main(argv=None):
     if a.latencia:
         ax_l = axes[2]
         for i, j in enumerate(js):
-            g = atk[(atk['j'] == j) & (atk['detectado'] == 1)].groupby('furtividade')['latencia_s'].median()
+            cols = [c for c in ('rodada', 'pulso') if c in atk]
+            uni = atk[atk['j'] == j].drop_duplicates(cols) if cols else atk[atk['j'] == j]
+            g = uni.dropna(subset=['latencia_s']).groupby('furtividade')['latencia_s'].median()
             ax_l.plot(g.index.values.astype(float), g.values, DASHES[i], color=SERIES[i],
                       marker=MARKERS[i], ms=4, lw=1.5)
         su = atk.groupby('furtividade')['scaleout_s'].median()

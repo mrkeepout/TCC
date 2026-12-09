@@ -151,6 +151,10 @@ def main(argv=None):
     ap.add_argument('--fpr', type=float, default=0.01, help='FPR alvo por janela')
     ap.add_argument('--janelas', type=float, nargs='+', default=list(JS))
     ap.add_argument('--modo', choices=('causal', 'retrospectivo'), default='causal')
+    ap.add_argument('--unidade', choices=('segmento', 'pulso'), default='segmento',
+                    help='unidade de detecção: trecho de --segmento s dentro do pulso, '
+                         'ou o pulso inteiro')
+    ap.add_argument('--segmento', type=float, default=60.0)
     ap.add_argument('--saida', default='out/furtividade/deteccao_furtividade.csv')
     a = ap.parse_args(argv)
     if len(a.benignas) < 2:
@@ -187,33 +191,51 @@ def main(argv=None):
                 on_c, off_c = max(on, t0), min(off, t1)
                 if off_c - on_c < j:
                     continue
-                sel = (st + j > on_c) & (st < off_c)
                 w = np.where(tc >= on)[0]
                 su = next((tc[i] - on for i in w if warm[i] > 0 and tc[i] < off), np.nan)
+                if a.unidade == 'pulso':
+                    trechos = [(on_c, off_c)]
+                else:
+                    trechos = [(u, u + a.segmento) for u in
+                               np.arange(on_c, off_c - a.segmento + 1e-9, a.segmento)]
+                selp = (st + j > on_c) & (st < off_c)
+                lat_p = {}
                 for m in ('maha', '1d'):
+                    hp = sc[m][selp] > thr[m]
+                    lat_p[m] = (st[selp][hp][0] + j - on) if hp.any() else np.nan
+                for k, (u0, u1) in enumerate(trechos):
+                  sel = (st >= u0) & (st + j <= u1) if a.unidade == 'segmento' \
+                      else (st + j > u0) & (st < u1)
+                  if not sel.any():
+                      continue
+                  for m in ('maha', '1d'):
                     hit = sc[m][sel] > thr[m]
-                    lat = (st[sel][hit][0] + j - on) if hit.any() else np.nan
+                    lat = lat_p[m]          # 1º alarme do pulso (igual em todos os trechos)
                     linhas.append(dict(
                         rodada=os.path.basename(d.rstrip('/')), seed=man.get('seed'),
-                        furtividade=cfg.get(a.eixo), eixo=a.eixo, pulso=p,
+                        furtividade=cfg.get(a.eixo), eixo=a.eixo, pulso=p, trecho=k,
                         detector=m, j=j, modo=a.modo, fpr_alvo=a.fpr,
                         detectado=int(hit.any()), latencia_s=lat, scaleout_s=su,
                         nco=n_, eaf_por_mb=e_, limiar=thr[m],
                         conns=cfg.get('SLOW_CONNS'), atacantes=cfg.get('NUM_ATTACKERS'),
                         teste=cfg.get('SLOW_TEST')))
         # FPR por segmento nas benignas (mesmo critério "algum alarme no trecho")
-        dur_p = np.median([off - on for d in a.ataques for on, off in pulsos(d)] or [60])
+        dur_p = (a.segmento if a.unidade == 'segmento' else
+                 np.median([off - on for d in a.ataques for on, off in pulsos(d)] or [60]))
         for k in a.benignas:
             dk = Det([feats[d] for d in a.benignas if d != k])
             t0, t1 = faixa(k)
             st, X = janelas(ben[k], t0, t1, j, a.modo)
             sc = dk.score(X)
             for s0 in np.arange(t0, t1 - dur_p + 1e-9, dur_p):
-                sel = (st + j > s0) & (st < s0 + dur_p)
+                sel = ((st >= s0) & (st + j <= s0 + dur_p)) if a.unidade == 'segmento' \
+                    else (st + j > s0) & (st < s0 + dur_p)
+                if not sel.any():
+                    continue
                 for m in ('maha', '1d'):
                     linhas.append(dict(
                         rodada=os.path.basename(k.rstrip('/')), seed=manifest(k).get('seed'),
-                        furtividade=None, eixo=a.eixo, pulso=-1, detector=m, j=j,
+                        furtividade=None, eixo=a.eixo, pulso=-1, trecho=-1, detector=m, j=j,
                         modo=a.modo, fpr_alvo=a.fpr,
                         detectado=int((sc[m][sel] > thr[m]).any()),
                         latencia_s=np.nan, scaleout_s=np.nan, nco=0.0, eaf_por_mb=None,
