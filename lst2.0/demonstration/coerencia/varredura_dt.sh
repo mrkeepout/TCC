@@ -15,6 +15,7 @@
 #   sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh            # tudo
 #   DTS="1 2 4" SEEDS="1 2" sudo -E bash .../varredura_dt.sh                # um pedaço
 #   sudo -E bash .../varredura_dt.sh plano                                  # só lista
+#   EIXO=conns SEEDS="1 2 3" sudo -E bash .../varredura_dt.sh               # nº de conexões
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEMO="$(cd "$HERE/.." && pwd)"
@@ -24,6 +25,12 @@ OVR="$DEMO/.edos_overrides.py"
 # header=20-40,MinRate=500), medido no smoke test: conexões do atacante morrem
 # em ~21 s (mediana) a ~41 s (p90). Acima de 20 s o 2º envio nunca chega.
 DTS="${DTS:-1 2 4 8 12 16 24}"
+# EIXO=conns varre o nº de conexões por atacante (SLOW_CONNS) com Δt fixo em
+# DT_FIXO (padrão do edos_config). Rodadas: varredura-c<conns>-s<seed>.
+# Reaproveita as benignas varredura-benigna-s<seed> já feitas.
+EIXO="${EIXO:-dt}"
+CONNS="${CONNS:-5 10 20 50 100 200}"
+DT_FIXO="${DT_FIXO:-3}"
 SEEDS="${SEEDS:-1 2 3 4 5}"
 DUR="${DUR:-900}"
 # Espaço livre mínimo (GB) antes de cada rodada. Abaixo disso a varredura PARA
@@ -33,7 +40,7 @@ MIN_LIVRE_GB="${MIN_LIVRE_GB:-15}"
 pronta() { ls -1d "$DEMO"/rodadas/"$1"_*/edos_metrics.json >/dev/null 2>&1; }  # _invalidas/ fica fora
 pasta()  { ls -1dt "$DEMO"/rodadas/"$1"_* 2>/dev/null | head -n1; }
 
-override() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
+override() {  # $1 nome  $2 seed  $3 atacantes  $4 dt  [$5 conns]
   cat > "$OVR" <<PY
 EXPERIMENT_NAME = '$1'
 SEED = $2
@@ -53,11 +60,13 @@ PYDASH_ENABLED = True
 CLIENT_BW_MBIT = 120
 EXPERIMENT_DURATION = $DUR
 PY
+  [ -n "${5:-}" ] && echo "SLOW_CONNS = $5" >> "$OVR"
+  return 0
 }
 
 livre_gb() { df -P -BG "$DEMO" | awk 'NR==2 {gsub("G","",$4); print $4}'; }
 
-rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
+rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt  [$5 conns]
   if pronta "$1"; then echo "-- $1 já feita, pulando"; return; fi
   if [ "$(livre_gb)" -lt "$MIN_LIVRE_GB" ]; then
     echo "PARADO: só $(livre_gb) GB livres (mínimo $MIN_LIVRE_GB). Libere espaço e rode de novo:"
@@ -84,9 +93,18 @@ rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
   echo "   $(livre_gb) GB livres; $(du -sh "$d" 2>/dev/null | cut -f1) usados por $1"
 }
 
+# nomes das rodadas de ataque: "nome dt conns" por linha
+ataques() {  # $1 seed
+  if [ "$EIXO" = "conns" ]; then
+    for c in $CONNS; do echo "varredura-c$c-s$1 $DT_FIXO $c"; done
+  else
+    for dt in $DTS; do echo "varredura-dt$dt-s$1 $dt"; done
+  fi
+}
+
 plano() {
   for s in $SEEDS; do echo "varredura-benigna-s$s"; done
-  for s in $SEEDS; do for dt in $DTS; do echo "varredura-dt$dt-s$s"; done; done
+  for s in $SEEDS; do ataques "$s" | cut -d' ' -f1; done
 }
 
 if [ "${1:-}" = "plano" ]; then
@@ -97,16 +115,19 @@ fi
 for s in $SEEDS; do rodar "varredura-benigna-s$s" "$s" 0 3; done
 # 2) ataques, seed por seed (interromper no meio deixa seeds completas)
 for s in $SEEDS; do
-  for dt in $DTS; do
-    nome="varredura-dt$dt-s$s"
-    rodar "$nome" "$s" 2 "$dt"
+  while read -r nome dt c; do
+    rodar "$nome" "$s" 2 "$dt" $c < /dev/null
     b="$(pasta "varredura-benigna-s$s")"; a="$(pasta "$nome")"
     if [ -n "$b" ] && [ -n "$a" ] && [ ! -f "$a/edos_metrics_pareado.json" ]; then
       (cd "$DEMO" && "$PY" edos_metrics.py --run-dir "$a" --baseline "$b" \
-          --out "$a/edos_metrics_pareado.json" >/dev/null) || echo "AVISO: métricas pareadas de $nome falharam"
+          --out "$a/edos_metrics_pareado.json" >/dev/null </dev/null) || echo "AVISO: métricas pareadas de $nome falharam"
     fi
-  done
+  done < <(ataques "$s")
 done
 echo "== Varredura concluída. Próximo passo:"
 echo "python3 detection/furtividade/montar_dados.py --benignas $DEMO/rodadas/varredura-benigna-s* \\"
-echo "    --ataques $DEMO/rodadas/varredura-dt* --eixo SLOW_INTERVAL"
+if [ "$EIXO" = "conns" ]; then
+  echo "    --ataques $DEMO/rodadas/varredura-c[0-9]* --eixo SLOW_CONNS"
+else
+  echo "    --ataques $DEMO/rodadas/varredura-dt* --eixo SLOW_INTERVAL"
+fi

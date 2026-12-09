@@ -97,3 +97,20 @@ sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh plano   # lista as 4
 sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh         # roda (retomável)
 DTS="1 2 4 8 15 30 60" SEEDS="1 2" sudo -E bash .../varredura_dt.sh  # só um pedaço (ex.: 1ª noite)
 ```
+
+### Resultado da varredura Δt (09/12) e varredura por nº de conexões
+
+Com 2 atacantes × 200 conexões a detecção foi 100% em todo Δt e toda janela j
+(seeds 1–3): o Apache derruba a conexão de cabeçalho em ~20 s
+(`mod_reqtimeout` padrão), então Δt não muda o tráfego observado, e o volume
+de conexões domina. O eixo de furtividade que importa é o nº de conexões.
+`EIXO=conns` varre `SLOW_CONNS` com Δt fixo (`DT_FIXO`, padrão 3 s) e
+reaproveita as benignas `varredura-benigna-s<seed>` já feitas:
+
+```bash
+EIXO=conns SEEDS="1 2 3" sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh plano
+EIXO=conns SEEDS="1 2 3" sudo -E bash lst2.0/demonstration/coerencia/varredura_dt.sh
+python3 detection/furtividade/montar_dados.py \
+    --benignas lst2.0/demonstration/rodadas/varredura-benigna-s* \
+    --ataques lst2.0/demonstration/rodadas/varredura-c[0-9]* --eixo SLOW_CONNS
+```
