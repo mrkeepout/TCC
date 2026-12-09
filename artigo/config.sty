@@ -1,0 +1,78 @@
+% Configuração compartilhada com o artigo de referência do grupo (config.sty).
+\usepackage{soul} %to get the highlights
+\usepackage{dsfont} %to get the nice indicator function
+\usepackage[dvipsnames]{xcolor}
+\usepackage{tikz}
+\usepackage[margin=1in]{geometry}
+
+% Preamble
+\usepackage{longtable}   % multipage tables
+\usepackage{booktabs}    % nicer rules
+\usepackage{array}       % p/m/b column types + \newcolumntype
+\usepackage{pdflscape}   % landscape pages
+\usepackage{pifont}
+\usepackage{tabularx}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+% Optional tweaks
+\setlength{\LTleft}{0pt}   % longtable flush with left margin
+\setlength{\LTright}{0pt}  % ...and right margin
+
+% Helper column types: auto-wrap, ragged-right
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\setlength{\columnsep}{0.25in}        % replaces 0.24in — safer for checker
+\addtolength{\textheight}{-0.08in}    % keep this to fix bottom margin
+
+\RequirePackage[ugly]{units}
+
+%Defines the quotation style
+\newcommand{\yale}[1]{``#1''}
+
+\definecolor{maroon}{rgb}{0.76, 0.13, 0.28}
+\definecolor{teal}{rgb}{0.0, 0.5, 0.5}
+
+\newcommand{\Sc}{\mathcal{S}}
+%\newcommand{\Ac}{\mathcal{A}}
+\newcommand{\Wc}{\mathcal{W}}
+
+%Defines additional highlight colors
+\newcommand{\hlcyan}[1]{{\sethlcolor{cyan}\hl{#1}}}
+\newcommand{\hllime}[1]{{\sethlcolor{lime}\hl{#1}}}
+\newcommand{\hlmaroon}[1]{{\sethlcolor{maroon}\hl{#1}}}
+\newcommand{\hlteal}[1]{{\sethlcolor{teal}\hl{#1}}}
+\newcommand{\hlred}[1]{{\sethlcolor{red}\hl{#1}}}
+\newcommand{\hlyellow}[1]{\sethlcolor{yellow}\hl{#1}}
+\newcommand{\hlgreen}[1]{\sethlcolor{green}\hl{#1}}
+
+% define font color commands
+\newcommand{\fteal}[1]{\textcolor{teal}{#1}}
+\newcommand{\fmaroon}[1]{\textcolor{maroon}{#1}}
+\newcommand{\forange}[1]{\textcolor{orange}{#1}}
+
+%Defines Figure, Section, and Table references format
+\newcommand{\Fig}[1]{Fig.~\ref{fig:#1}}
+\newcommand{\Eq}[1]{Eq.~\ref{eq:#1}}
+\newcommand{\Sec}[1]{Section~\ref{sec:#1}}
+\newcommand{\Tab}[1]{Table~\ref{tab:#1}}
+
+\newcommand{\cmark}{\ding{51}}  % ✓
+\newcommand{\xmark}{\ding{55}}  % ✗
+\newcommand{\pmark}{$\bigcirc$} % ○
+
+\newcommand{\blueplaceholder}[1]{%
+  \par\smallskip\noindent
+  \begin{tikzpicture}
+    \node[
+      draw=blue,
+      thick,
+      fill=blue!10,
+      text=blue,
+      text width=\dimexpr\linewidth-14pt\relax,
+      align=center,
+      inner sep=6pt
+    ] {#1};
+  \end{tikzpicture}\par\smallskip%
+}

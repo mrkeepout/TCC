@@ -6,14 +6,20 @@
 \usepackage[T1]{fontenc}
 \usepackage[brazil]{babel}
 \usepackage{cite}
-\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsmath}
+\usepackage{amsfonts}
 \usepackage{graphicx}
-\usepackage{booktabs}
-\usepackage{xcolor}
 \usepackage{url}
-\usepackage[hidelinks]{hyperref}
+\usepackage{config}
+\hypersetup{hidelinks}
+
+% Referências cruzadas em português (o config.sty as define em inglês).
+\renewcommand{\Sec}[1]{Seção~\ref{sec:#1}}
+\renewcommand{\Tab}[1]{Tabela~\ref{tab:#1}}
+\renewcommand{\Eq}[1]{Eq.~(\ref{eq:#1})}
 
 \hyphenation{op-tical net-works semi-conduc-tor}
+\input{acro}
 
 % --- Marcadores do rascunho -------------------------------------------------
 % \pend{...}: trecho que depende de implementação ou decisão.

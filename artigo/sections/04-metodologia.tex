@@ -10,10 +10,10 @@ afasta dele é declarado como fator experimental.
 \subsection{Testbed e topologia}
 
 O testbed estende o LST~2.0~\cite{kaihara2022lst}. Todos os nós são contêineres
-numa única sub-rede /24, ligados a um switch Open vSwitch gerenciado por um
-controlador SDN (Fig.~\ref{fig:topologia}). Os papéis são:
+numa única sub-rede /24, ligados a um switch \ac{OVS} gerenciado por um
+controlador \ac{SDN} (\Fig{topologia}). Os papéis são:
 \begin{itemize}
-  \item \textbf{balanceador de carga}, com IP virtual único, que encaminha
+  \item \textbf{balanceador de carga}, com \ac{VIP} único, que encaminha
   conexões TCP em \emph{round-robin} para as réplicas registradas, contabiliza
   conexões ativas, novas conexões e bytes por sentido, e executa os
   \emph{health checks};
@@ -34,17 +34,16 @@ CICFlowMeter~\cite{lashkari2017cicflowmeter}.
 
 \begin{figure}[t]
 \centering
-\fbox{\parbox{0.9\columnwidth}{\centering\vspace{2em}
-\pend{figura da topologia: controlador, switch, balanceador, réplicas,
-clientes e atacantes}\vspace{2em}}}
+\blueplaceholder{Figura da topologia: controlador, switch, balanceador,
+réplicas, clientes e atacantes.}
 \caption{Topologia do testbed.}
 \label{fig:topologia}
 \end{figure}
 
 \subsection{Autoescalador e ciclo de vida das réplicas}
 
-O modelo de referência é um grupo do Amazon EC2 Auto Scaling atrás de um
-Network Load Balancer (NLB) com \emph{listener} TCP. O sinal de carga é o
+O modelo de referência é um grupo do \ac{EC2} Auto Scaling atrás de um
+\ac{NLB} com \emph{listener} TCP. O sinal de carga é o
 número de conexões ativas por réplica, amostrado a cada 5~s e agregado em
 pontos de 60~s, como a estatística média do CloudWatch~\cite{aws_target_tracking}.
 A expansão ocorre após 3 pontos consecutivos acima do limiar superior e a
@@ -72,11 +71,11 @@ p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse joelho
 
 \subsection{Modelo de custo}
 
-O custo acumulado em uma rodada é
+O custo acumulado em uma rodada é dado pela \Eq{custo}:
 \begin{equation}
 \begin{split}
-C ={}& \sum_k p_{vm}\,R_{fat}(t_k)\,\Delta t
- + \sum_k p_{lcu}\,\max\!\Big(\tfrac{C_{at}}{d_{at}},\tfrac{R_{nov}}{d_{nov}},\tfrac{G_h}{d_{G}}\Big)\Delta t \\
+C ={}& \sum_k p_{vm}\,R_{fat}(t_k)\,\Delta t \\
+ &+ \sum_k p_{lcu}\max\!\Big(\tfrac{C_{at}}{d_{at}},\tfrac{R_{nov}}{d_{nov}},\tfrac{G_h}{d_{G}}\Big)\Delta t \\
  &+ p_{bw}\sum_k B_{sai}(t_k),
 \end{split}
 \label{eq:custo}
@@ -88,7 +87,7 @@ aos clientes (a entrada não é cobrada). Uma réplica que vive menos que o
 \emph{quantum} mínimo de 60~s é cobrada pelo \emph{quantum} inteiro, o que
 distingue economicamente um Yo-Yo de um ataque sustentado. O perfil de
 referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h, NLB a
-US\$~0,006 por NLCU-hora (1~NLCU = 100.000 conexões ativas, 800 conexões
+US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
 novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída.
 Perfis com ALB, Azure e GCP servem à análise de sensibilidade. A cobrança fixa
 por hora do balanceador é omitida, pois é igual com e sem ataque e se cancela
@@ -104,7 +103,7 @@ objeto com distribuição de Zipf e uma fração de requisições POST, para que
 mera presença de POST não separe o tráfego legítimo do Slow POST. Os perfis
 (navegação, e-mail, impressão e misto) reproduzem a cadência dos comportamentos
 do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
-mídia DASH servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
+mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
 na faixa dos \emph{players} reais, repetição do vídeo até o fim da rodada e
 novas tentativas por segmento. Cada cliente combina a semente da rodada com seu
 identificador, o que torna a frota determinística sem que os clientes sejam
@@ -155,15 +154,15 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
   conexões da origem mais ativa.
 \end{itemize}
 Um ataque evade a família apenas quando evade todos os detectores.
-\pend{D3 supervisionado está fora do escopo; ver Seção~\ref{sec:ameacas}.}
+\pend{D3 supervisionado está fora do escopo; ver \Sec{ameacas}.}
 
 \subsection{Protocolo estatístico}
 
 As rodadas legítimas são divididas em conjuntos disjuntos de treino,
 calibração e teste. O limiar de cada detector é o quantil $1-\alpha$ dos
 escores das janelas legítimas de calibração, com $\alpha = 1\%$, e todos os
-detectores são comparados nesse ponto de operação. Reportamos AUC e taxa de
-detecção com 1\% de falso positivo por janela e, por pulso, a fração de rodadas
+detectores são comparados nesse ponto de operação. Reportamos \ac{AUC} e taxa de
+detecção com 1\% de \ac{FPR} por janela e, por pulso, a fração de rodadas
 em que ao menos uma janela do pulso dispara e a latência até o primeiro alarme.
 Cada ponto da grade é executado com pelo menos \res{5} sementes, e as métricas
 trazem intervalo de confiança de 95\% por \emph{bootstrap} percentil sobre as
@@ -175,11 +174,11 @@ métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
 \subsection{Métricas econômicas e de dano}
 
 \begin{itemize}
-  \item \textbf{Sobrecusto normalizado}:
+  \item \textbf{\Ac{NCO}}:
   $NCO = (C_{ataque} - C_{leg})/C_{leg}$, em que $C_{leg}$ é o custo de uma
   rodada sem atacante com a mesma semente, o que isola o custo atribuível ao
   ataque do escalonamento causado pela carga legítima.
-  \item \textbf{Fator de amplificação econômica}: $EAF$, o sobrecusto da vítima
+  \item \textbf{\Ac{EAF}}: $EAF$, o sobrecusto da vítima
   por unidade de recurso do atacante, inspirado na potência dos ataques
   RoQ~\cite{guirguis2004roq}. \pend{definição final de custo do atacante:
   bytes enviados ou conexões-segundo mantidas.}

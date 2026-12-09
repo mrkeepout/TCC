@@ -7,7 +7,7 @@ paga apenas pelo que usa. Essa mesma propriedade abre uma superfície de ataque.
 Em vez de indisponibilizar o serviço, o atacante pode induzir o autoescalador a
 provisionar capacidade desnecessária e transferir o dano para a fatura da
 vítima. Esse fenômeno é chamado de negação de sustentabilidade econômica
-(\emph{Economic Denial of Sustainability}, EDoS)~\cite{chowdhury2017edos,saeed2025edos}.
+(\acs{EDoS})~\cite{chowdhury2017edos,saeed2025edos}.
 
 O ataque Yo-Yo~\cite{bremlerbarr2017yoyo} mostrou que rajadas periódicas fazem
 o autoescalador oscilar entre expansão e retração, de modo que a vítima paga
@@ -16,10 +16,10 @@ pronta. Trabalhos posteriores estenderam a análise ao
 Kubernetes~\cite{bendavid2021kubernetes} e propuseram modelos teóricos e
 contramedidas~\cite{chamberlain2025kubernetes}. Em paralelo, ataques de baixa
 taxa no nível de aplicação, como Slowloris e Slow POST~\cite{slowhttptest},
-ocupam a concorrência de servidores HTTP com tráfego mínimo e assinatura de
+ocupam a concorrência de servidores \ac{HTTP} com tráfego mínimo e assinatura de
 fluxo oposta à de um ataque volumétrico. Quando o autoescalador decide pelo
 número de conexões ativas, sinal comum em balanceadores de carga de camada 4,
-esses ataques deixam de causar apenas indisponibilidade e passam a causar EDoS.
+esses ataques deixam de causar apenas indisponibilidade e passam a causar \ac{EDoS}.
 
 A pergunta que orienta este trabalho é se um atacante consegue ser, ao mesmo
 tempo, \emph{barato} (poucas origens e pouco tráfego), \emph{furtivo} (não
@@ -31,26 +31,26 @@ exige distribuir o ataque entre muitas origens, o que eleva o custo do atacante.
 
 As contribuições deste trabalho são:
 \begin{itemize}
-  \item uma extensão do testbed LST~2.0~\cite{kaihara2022lst} com balanceador de
+  \item uma extensão do testbed \ac{LST}~2.0~\cite{kaihara2022lst} com balanceador de
   carga, autoescalador e modelo de cobrança que seguem, com fonte, o
   comportamento documentado de um provedor de nuvem
-  (Seção~\ref{sec:metodologia});
+  (\Sec{metodologia});
   \item um conjunto de dados rotulado por conexão, com tráfego legítimo de
-  navegação, e-mail e \emph{streaming} DASH e ataques Slowloris e Slow POST nos
+  navegação, e-mail e \emph{streaming} \ac{DASH} e ataques Slowloris e Slow POST nos
   modos sustentado e Yo-Yo \pend{depósito público};
   \item uma caracterização empírica, com repetições e intervalos de confiança,
   da fronteira entre custo do atacante, detectabilidade e dano
-  (Seção~\ref{sec:resultados}).
+  (\Sec{resultados}).
 \end{itemize}
 
 Não são contribuições deste trabalho a proposição do ataque Yo-Yo, a de um
 detector superior ao estado da arte nem a validação dos custos em nuvem
-comercial, tratada como ameaça à validade (Seção~\ref{sec:ameacas}).
+comercial, tratada como ameaça à validade (\Sec{ameacas}).
 
 O restante do artigo está organizado da seguinte forma. A
-Seção~\ref{sec:relacionados} discute os trabalhos relacionados; a
-Seção~\ref{sec:ameaca} define o modelo de ameaça; a
-Seção~\ref{sec:metodologia} descreve o testbed e o protocolo experimental; a
-Seção~\ref{sec:resultados} apresenta os resultados; a
-Seção~\ref{sec:ameacas} discute as ameaças à validade; e a
-Seção~\ref{sec:conclusao} conclui.
+\Sec{relacionados} discute os trabalhos relacionados; a
+\Sec{ameaca} define o modelo de ameaça; a
+\Sec{metodologia} descreve o testbed e o protocolo experimental; a
+\Sec{resultados} apresenta os resultados; a
+\Sec{ameacas} discute as ameaças à validade; e a
+\Sec{conclusao} conclui.
