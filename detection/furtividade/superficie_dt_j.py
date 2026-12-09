@@ -37,6 +37,9 @@ def main(argv=None):
                     default='retrospectivo')
     ap.add_argument('--detector', default='maha', choices=('maha', '1d'))
     ap.add_argument('--carimbo', default='')
+    ap.add_argument('--metrica', choices=('accuracy', 'balanced'), default='balanced',
+                    help='balanced = (TPR + 1 - FPR) / 2 por rodada (padrao); '
+                         'accuracy = a do Jefferson (engana com janelas desbalanceadas)')
     ap.add_argument('--saida', default='out/furtividade/')
     a = ap.parse_args(argv)
     os.makedirs(a.saida, exist_ok=True)
@@ -67,39 +70,45 @@ def main(argv=None):
                              accuracy=(tp + tn) / max(1, len(y)),
                              tpr=tp / max(1, tp + fn),
                              fpr=fp / max(1, fp + tn) if fp + tn else np.nan,
+                             balanced=(tp / max(1, tp + fn)
+                                       + (tn / (fp + tn) if fp + tn else np.nan)) / 2,
                              n_atk=tp + fn, n_ben=fp + tn, thr=thr))
     df = pd.DataFrame(rows)
     df.to_csv(os.path.join(a.saida, 'superficie_dt_j_por_rodada.csv'), index=False)
     g = df.groupby(['delta_t', 'j']).agg(accuracy=('accuracy', 'mean'),
+                                         balanced=('balanced', 'mean'),
                                          tpr=('tpr', 'mean'), fpr=('fpr', 'mean'),
                                          n=('seed', 'nunique')).reset_index()
     g.to_csv(os.path.join(a.saida, 'superficie_dt_j.csv'), index=False)
-    piv = g.pivot(index='j', columns='delta_t', values='accuracy')
+    met = a.metrica
+    nome = {'accuracy': 'Acurácia', 'balanced': 'Acurácia balanceada'}[met]
+    piv = g.pivot(index='j', columns='delta_t', values=met)
     dts, js = piv.columns.values, piv.index.values
     fig = plt.figure(figsize=(10, 7), dpi=150)
     ax = fig.add_subplot(111, projection='3d')
     Xg, Yg = np.meshgrid(dts, js)
     surf = ax.plot_surface(Xg, Yg, piv.values, cmap='viridis_r', edgecolor='k',
-                           lw=0.6, alpha=0.88, vmin=0.8, vmax=1.0)
-    ax.scatter(g.delta_t, g.j, g.accuracy, color='crimson', s=45,
+                           lw=0.6, alpha=0.88,
+                           vmin=0.5 if met == 'balanced' else 0.8, vmax=1.0)
+    ax.scatter(g.delta_t, g.j, g[met], color='crimson', s=45,
                label='Pontos experimentais LST 2.0 (média das seeds)')
     ax.set_xlabel(r'Intervalo do ataque $\Delta t$ (s)', fontsize=11, labelpad=10)
     ax.set_ylabel(r'Janela do detector $j$ (s)', fontsize=11, labelpad=10)
-    ax.set_zlabel('Acurácia', fontsize=11, labelpad=10)
-    ax.set_title('Superfície 3D: acurácia do Mahalanobis × $\\Delta t$ × $j$',
+    ax.set_zlabel(nome, fontsize=11, labelpad=10)
+    ax.set_title(f'Superfície 3D: {nome.lower()} do Mahalanobis × $\\Delta t$ × $j$',
                  fontsize=12, weight='bold')
     ax.set_zlim(0.4, 1.05)
     ax.view_init(elev=26, azim=130)
-    cb = fig.colorbar(surf, ax=ax, shrink=0.55, aspect=12)
-    cb.set_label('Acurácia', fontsize=10)
+    cb = fig.colorbar(surf, ax=ax, shrink=0.55, aspect=12, pad=0.12)
+    cb.set_label(nome, fontsize=10)
     ax.legend(loc='upper left')
     if a.carimbo:
         fig.text(0.99, 0.01, a.carimbo, ha='right', fontsize=7, color='#666')
     fig.tight_layout()
     for ext in ('png', 'pdf'):
-        fig.savefig(os.path.join(a.saida, f'superficie_3d_dt_j_{a.detector}.{ext}'))
+        fig.savefig(os.path.join(a.saida, f'superficie_3d_dt_j_{a.detector}_{met}.{ext}'))
     plt.close(fig)
-    print(piv.round(3).to_string())
+    print(nome); print(piv.round(3).to_string())
     print('\nTPR'); print(g.pivot(index='j', columns='delta_t', values='tpr').round(3).to_string())
     print('\nFPR'); print(g.pivot(index='j', columns='delta_t', values='fpr').round(3).to_string())
 
