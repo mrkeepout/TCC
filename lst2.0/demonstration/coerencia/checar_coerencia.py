@@ -190,7 +190,9 @@ def conferir_rodada(rep, d, ataque):
                   f"mediana de SYN por conexão TCP = {med} (sem duplicação)",
                   f"mediana de SYN por conexão TCP = {med}: 4 indica pacote gravado 2x")
         i_cli, i_srv = col(ch, 'Client IP'), col(ch, 'Server IP')
-        fora = [r for r in crow if VIP not in (r[i_cli].strip(), r[i_srv].strip())]
+        # protocolo 0 = quadro não-IP que o CICFlowMeter registra com IPs lixo
+        fora = [r for r in crow if VIP not in (r[i_cli].strip(), r[i_srv].strip())
+                and (i_proto is None or r[i_proto].strip() != '0')]
         rep.check(not fora, f"{len(crow)} conexões, todas com o VIP {VIP}",
                   f"{len(fora)} conexões sem o VIP (saltos LB↔réplica deviam ser descartados)",
                   nivel='AVISO')
@@ -239,12 +241,31 @@ def conferir_rodada(rep, d, ataque):
     n_tc = log.count('limitada a 120 Mbit/s')
     rep.check(n_tc == len(fleet), f"tc aplicado nos {n_tc} clientes (edos.log)",
               f"tc aplicado em {n_tc} de {len(fleet)} clientes (edos.log)")
-    thr = [num(s.get('throughput_bps')) for s in seg_rows if s.get('status', 'ok') == 'ok']
-    thr = sorted(t for t in thr if t)
-    if thr:
-        p99 = thr[min(len(thr) - 1, int(0.99 * len(thr)))] / 1e6
-        rep.check(p99 <= 120 * 1.10, f"vazão por segmento do pyDash p99 = {p99:.1f} Mbit/s (≤ 120)",
-                  f"vazão por segmento do pyDash p99 = {p99:.1f} Mbit/s (> 120: limite não pegou)")
+    # O tbf deixa passar uma rajada de `burst` bytes à velocidade da ponte
+    # antes de limitar (edos.py: burst = 10 ms de tráfego, >= 32 kB). Num
+    # segmento de b bytes, a vazão aparente pode chegar a b/((b-burst)/taxa),
+    # acima de 120 Mbit/s sem o limite ter falhado. Por isso o critério é a
+    # mediana (≤ 120 + 5%) e a fração de segmentos acima desse teto com rajada.
+    taxa = float(cfg.get('CLIENT_BW_MBIT') or 120) * 1e6
+    burst = max(taxa / 8 / 100, 32000)
+    seg_ok = [s for s in seg_rows if s.get('status', 'ok') == 'ok'
+              and num(s.get('throughput_bps')) and num(s.get('bytes'))]
+    if seg_ok:
+        thr = sorted(num(s['throughput_bps']) / 1e6 for s in seg_ok)
+        med = thr[len(thr) // 2]
+        p99 = thr[min(len(thr) - 1, int(0.99 * len(thr)))]
+        acima = 0
+        for s in seg_ok:
+            b = num(s['bytes'])
+            teto = (b * 8 / ((b - burst) * 8 / taxa) / 1e6) if b > burst else float('inf')
+            if num(s['throughput_bps']) / 1e6 > teto * 1.05:
+                acima += 1
+        rep.check(med <= taxa / 1e6 * 1.05 and acima <= 0.01 * len(seg_ok),
+                  f"vazão do pyDash: mediana {med:.1f} Mbit/s, p99 {p99:.1f} "
+                  f"(p99 acima de {taxa / 1e6:.0f} é a rajada de {burst / 1e3:.0f} kB do tbf; "
+                  f"{acima} segmentos acima do teto com rajada)",
+                  f"vazão do pyDash: mediana {med:.1f} Mbit/s, p99 {p99:.1f}, {acima} "
+                  "segmentos acima do teto com rajada: limite não pegou")
 
     # ---- E. custo e autoscaler
     rep.secao(f"{nome}: custo e autoscaler")
@@ -283,9 +304,12 @@ def conferir_rodada(rep, d, ataque):
                 if ativo:
                     hc = cfg.get('HC_HEALTHY_THRESHOLD', 5) * cfg.get('HC_INTERVAL_S', 30)
                     dt = ativo[0] - warm[0]
-                    rep.check(hc - 10 <= dt <= hc + cfg.get('HC_INTERVAL_S', 30) + 15,
-                              f"warming→active em {dt:.0f}s (≈ {hc}s de health checks)",
-                              f"warming→active em {dt:.0f}s (esperado ≈ {hc}s)", nivel='AVISO')
+                    # 1º health check logo no registro: HC_HEALTHY_THRESHOLD
+                    # sucessos levam (n-1)..n intervalos, mais 1 tick.
+                    lo_hc = (cfg.get('HC_HEALTHY_THRESHOLD', 5) - 1) * cfg.get('HC_INTERVAL_S', 30)
+                    rep.check(lo_hc - 10 <= dt <= hc + cfg.get('HC_INTERVAL_S', 30) + 15,
+                              f"warming→active em {dt:.0f}s ({lo_hc}-{hc}s de health checks)",
+                              f"warming→active em {dt:.0f}s (esperado {lo_hc}-{hc}s)", nivel='AVISO')
 
     # ---- F. fases reais do ataque
     if ataque:
@@ -307,7 +331,8 @@ def conferir_rodada(rep, d, ataque):
                           f"1º pulso durou {dur_on:.0f}s, PULSE_ON={esperado}", nivel='AVISO')
         ex = ph.get('slowhttptest_early_exits')
         rep.check(not ex, f"slowhttptest sem saídas precoces (relançamentos: {ph.get('slowhttptest_launches')})",
-                  f"{ex} saídas precoces do slowhttptest (ver logs/a*_slowhttptest.log)",
+                  f"{ex} saídas precoces do slowhttptest, relançado {ph.get('slowhttptest_launches')}x "
+                  "(o servidor fecha as conexões; veja a duração delas no medir_iat.py)",
                   nivel='AVISO')
 
     # ---- G. lb.log

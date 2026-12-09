@@ -84,7 +84,8 @@ checador aprova o par coerente e reprova captura duplicada e lb.log ausente.
 
 ## Depois do smoke test: varredura Δt × j
 
-Decidida em 09/12: 7 valores de Δt (`SLOW_INTERVAL` = 1, 2, 4, 8, 15, 30, 60 s)
+Decidida em 09/12: 7 valores de Δt (`SLOW_INTERVAL` = 1, 2, 4, 8, 12, 16, 24 s, ao
+redor do timeout de cabeçalho de 20 s do Apache medido no smoke test)
 × 5 seeds + 5 benignas (seeds 1–5), 15 min cada, ~13 h de máquina. Cada rodada
 é a S2 mudando só seed e Δt; a benigna de mesma seed é o par do NCO/EAF. A
 janela j do detector não precisa de rodada (é calculada depois).

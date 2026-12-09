@@ -66,6 +66,9 @@ DEFAULT_BUFFER_LOW_S = 5.0
 PAIRING_IGNORED_KEYS = {
     'SEED', 'RUN_DIR', 'RUN_MANIFEST', 'COST_CSV', 'RESULTS_DIR',
     'EXPERIMENT_NAME', 'ATTACK_MODE', 'NUM_ATTACKERS', 'PULSE_ON', 'PULSE_OFF',
+    # Lists which keys came from the override file: an attacked run always
+    # overrides more keys than its benign pair; the values are compared above.
+    'OVERRIDES_APPLIED',
 }
 PAIRING_IGNORED_PREFIXES = ('SLOW_',)
 
@@ -234,6 +237,16 @@ def _cum_at(cost, series, when):
         else:
             break
     return val
+
+
+def shorten_window(cost, win, length):
+    """Same start, end moved back so the window lasts at most `length` s
+    (snapped to the last tick <= start + length)."""
+    if win['length_s'] <= length:
+        return win
+    want = win['start_epoch'] + length
+    b = max([x for x in cost['t'] if x <= want], default=win['end_epoch'])
+    return dict(win, end_epoch=b, length_s=b - win['start_epoch'])
 
 
 def cost_in_window(cost, win):
@@ -822,20 +835,34 @@ def analyze(flows_dir, baseline_dir=None, trim_start=None, trim_end=None,
         bcfg = resolve_config(bman)
         bcost = load_cost(baseline_dir, bcfg['TICK_SECONDS'])
         bwin = analysis_window(bcost, ts, te)
-        bcomp = cost_in_window(bcost, bwin)
-        extra = paired_cost(comp, bcomp)
+        # The teardown makes two runs of the same EXPERIMENT_DURATION end a few
+        # ticks apart, so their trimmed windows differ by some seconds. Compare
+        # the same length: both windows are cut to the shorter one (end moved
+        # back, snapped to a tick) before subtracting the costs.
+        common = min(win['length_s'], bwin['length_s'])
+        awin_p = shorten_window(cost, win, common)
+        bwin_p = shorten_window(bcost, bwin, common)
+        acomp = cost_in_window(cost, awin_p)
+        bcomp = cost_in_window(bcost, bwin_p)
+        extra = paired_cost(acomp, bcomp)
         warnings = compare_manifests(manifest, bman)
-        if abs(bwin['length_s'] - win['length_s']) > tick:
-            warnings.append(f"trimmed windows differ: attacked {win['length_s']:.0f}s "
-                            f"vs benign {bwin['length_s']:.0f}s")
+        window_note = None
+        if abs(awin_p['length_s'] - bwin_p['length_s']) > tick:
+            warnings.append(f"trimmed windows differ: attacked {awin_p['length_s']:.0f}s "
+                            f"vs benign {bwin_p['length_s']:.0f}s")
+        elif abs(bwin['length_s'] - win['length_s']) > tick:
+            window_note = (f"windows cut to a common {common:.0f}s (attacked "
+                             f"{win['length_s']:.0f}s, benign {bwin['length_s']:.0f}s)")
         if cost['schema'] != bcost['schema']:
             warnings.append(f"edos_cost.csv schemas differ (attacked {cost['schema']}, "
                             f"benign {bcost['schema']}): lb/bw costs follow different models")
         ex = extra['total']
         paired = {
             'baseline_dir': os.path.abspath(baseline_dir),
-            'window_s': {'attacked': win['length_s'], 'benign': bwin['length_s']},
-            'attacked': comp, 'benign': bcomp, 'extra': extra,
+            'window_s': {'attacked': win['length_s'], 'benign': bwin['length_s'],
+                         'common': common},
+            'window_note': window_note,
+            'attacked': acomp, 'benign': bcomp, 'extra': extra,
             'NCO': (ex / bcomp['total']) if (bcomp['total'] or 0) > 0 else None,
             'EAF': (ex / abytes) if (abytes and attack) else None,
             'warnings': warnings, 'paired': not warnings,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Varredura Δt × j para a figura detecção × furtividade (decidida em 09/12:
-# 7 valores de Δt × 5 seeds + 5 benignas, 15 min cada, ~13 h de máquina).
+# 7 valores de Δt (1-24 s, ver DTS) × 5 seeds + 5 benignas, 15 min cada, ~13 h de máquina).
 #
 # Δt = SLOW_INTERVAL (slowhttptest -i). A janela j do detector NÃO precisa de
 # rodada: é calculada depois pelo detection/furtividade/montar_dados.py.
@@ -20,7 +20,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DEMO="$(cd "$HERE/.." && pwd)"
 PY="${PYTHON:-python3}"
 OVR="$DEMO/.edos_overrides.py"
-DTS="${DTS:-1 2 4 8 15 30 60}"
+# Valores ao redor do timeout de cabeçalho do Apache (mod_reqtimeout padrão:
+# header=20-40,MinRate=500), medido no smoke test: conexões do atacante morrem
+# em ~21 s (mediana) a ~41 s (p90). Acima de 20 s o 2º envio nunca chega.
+DTS="${DTS:-1 2 4 8 12 16 24}"
 SEEDS="${SEEDS:-1 2 3 4 5}"
 DUR="${DUR:-900}"
 
