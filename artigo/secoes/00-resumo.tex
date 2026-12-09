@@ -1,0 +1,21 @@
+\begin{abstract}
+Ataques de negação de sustentabilidade econômica (EDoS) exploram o
+autoescalonamento da nuvem para transferir o dano à conta da vítima. Ataques
+de baixa taxa, como Slowloris e Slow POST, são candidatos naturais a esse papel:
+seguram conexões com volume mínimo de tráfego e, contra um autoescalador guiado
+por conexões ativas, forçam o provisionamento de réplicas faturadas. Este
+trabalho estende o testbed emulado LST~2.0 com um balanceador de carga e um
+autoescalador que reproduzem a semântica documentada do Amazon EC2 Auto Scaling
+e do Network Load Balancer, um modelo de cobrança parametrizado por preços
+públicos e clientes legítimos com navegação, e-mail e \emph{streaming} DASH.
+Sobre esse ambiente, medimos a relação entre o custo do atacante, sua
+detectabilidade por uma família de detectores treinados apenas em tráfego
+benigno e o dano imposto ao provedor e ao usuário legítimo. Os resultados
+indicam \res{sobrecusto normalizado de X\%} com \res{Y} conexões por atacante e
+que \res{a atribuição de origem permanece informativa quando o mimetismo por
+fluxo derruba os demais detectores}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+EDoS, ataques de baixa taxa, autoescalonamento, detecção de anomalias, testbed SDN
+\end{IEEEkeywords}

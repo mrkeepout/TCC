@@ -1,0 +1,39 @@
+\section{Resultados}
+\label{sec:resultados}
+
+\res{Todos os valores desta seção serão obtidos na campanha com o pipeline
+corrigido (branch fix/auditoria-fases). A estrutura abaixo indica as
+perguntas, figuras e tabelas planejadas.}
+
+\subsection{Capacidade da réplica e limiares}
+\pend{curva de sucesso e p95 por concorrência; joelho medido e limiares
+derivados.}
+
+\subsection{Custo e dano por intensidade de ataque}
+\pend{NCO, EAF e dano ao usuário por número de conexões por atacante, para
+Slowloris e Slow POST, nos modos sustentado e Yo-Yo, com IC de 95\%.}
+
+\begin{table}[t]
+\centering
+\caption{Sobrecusto e dano por cenário (média e IC 95\%).}
+\label{tab:custo}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Cenário & NCO (\%) & Sucesso (\%) & p95 (ms) \\
+\midrule
+Legítimo         & --          & \res{x} & \res{x} \\
+Slowloris sust.  & \res{x}     & \res{x} & \res{x} \\
+Slowloris Yo-Yo  & \res{x}     & \res{x} & \res{x} \\
+Slow POST sust.  & \res{x}     & \res{x} & \res{x} \\
+Slow POST Yo-Yo  & \res{x}     & \res{x} & \res{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detectabilidade}
+\pend{AUC e taxa de detecção com FPR de 1\% para D1, D2 e D4; probabilidade
+de detecção por pulso em função da janela $j$.}
+
+\subsection{Fronteira entre custo, furtividade e dano}
+\pend{para cada nível de mimetismo e número de origens: custo do atacante,
+probabilidade de evadir a família e NCO. Figura principal do artigo.}

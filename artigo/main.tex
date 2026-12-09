@@ -1,0 +1,59 @@
+% Draft inicial do artigo do TCC (UnB, Ciência da Computação).
+% Classe: IEEEtran (conference). Texto em português.
+% Números de resultado estão como \res{...} (em vermelho) até a campanha final.
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% --- Marcadores do rascunho -------------------------------------------------
+% \pend{...}: trecho que depende de implementação ou decisão.
+% \res{...}:  valor numérico que virá da campanha com o pipeline corrigido.
+\newcommand{\pend}[1]{{\color{red}\textbf{[PENDENTE:} #1\textbf{]}}}
+\newcommand{\res}[1]{{\color{red}\textbf{[#1]}}}
+
+\begin{document}
+
+\title{Barato, furtivo e danoso? Caracterização empírica de ataques EDoS
+de baixa taxa contra autoescalonamento em um testbed SDN reproduzível}
+
+\author{\IEEEauthorblockN{Gabriel Nascimento}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília (UnB)}\\
+Brasília, Brasil}
+\and
+\IEEEauthorblockN{Matheus \pend{sobrenome}}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília (UnB)}\\
+Brasília, Brasil}
+\and
+\IEEEauthorblockN{Marcos Fagundes Caetano}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília (UnB)}\\
+Brasília, Brasil}
+}
+
+\maketitle
+
+\input{secoes/00-resumo}
+\input{secoes/01-introducao}
+\input{secoes/02-trabalhos-relacionados}
+\input{secoes/03-modelo-de-ameaca}
+\input{secoes/04-metodologia}
+\input{secoes/05-resultados}
+\input{secoes/06-ameacas-validade}
+\input{secoes/07-conclusao}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

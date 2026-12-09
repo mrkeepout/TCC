@@ -1,0 +1,34 @@
+\section{Ameaças à validade}
+\label{sec:ameacas}
+
+\subsection{Validade externa}
+
+\textbf{Emulação versus nuvem real.} Os experimentos rodam num testbed emulado em contêineres sobre uma única máquina. Tempos de aquecimento, contenção de CPU e de rede e o comportamento do kernel diferem dos de uma nuvem comercial. Para reduzir essa distância, o ciclo de vida das réplicas (aquecimento, drenagem e quantum mínimo de cobrança) foi modelado explicitamente, e os parâmetros do emulador são registrados no manifesto de cada run. A replicação num cluster real está \textbf{fora do escopo} deste trabalho e fica como trabalho futuro.
+
+\textbf{Balanceador e autoescalador próprios.} O balanceador e o autoescalador reproduzem a semântica documentada do EC2 Auto Scaling e do NLB, mas são implementações próprias, e alguns parâmetros (os alarmes de 3 e 15 pontos do \emph{target tracking}) vêm de respostas públicas da AWS e não do guia do usuário. As conclusões dependem da regra de decisão adotada: limiares por réplica, histerese, \emph{cooldown}, \emph{health checks} e contagem das réplicas em inicialização como capacidade. Trabalhos anteriores mostram que a vulnerabilidade ao Yo-Yo persiste em autoescaladores comerciais~\cite{bremlerbarr2017yoyo,bendavid2021kubernetes} e é sensível às políticas de escalonamento~\cite{chamberlain2025kubernetes}. Por isso, a magnitude do sobrecusto não deve ser transposta diretamente para outros autoescaladores; o que se pretende generalizar é a forma da fronteira entre custo, furtividade e dano.
+
+\textbf{Modelo de custo.} Os custos são calculados a partir de preços públicos parametrizados, e não de faturas reais. A conferência contra a calculadora pública do provedor está planejada. Os perfis Azure e GCP permitem verificar a sensibilidade das conclusões ao quantum de cobrança e à existência de cobrança por conexão no balanceador.
+
+\textbf{Mitigação padrão ativa no alvo.} O Apache do alvo usa o \texttt{mod\_reqtimeout}~\cite{apache_modreqtimeout}, que encerra conexões que não progridem, e um pulso de ataque se manifesta como ondas sucessivas de conexões. Os resultados descrevem EDoS obtido \textbf{apesar} dessa mitigação; um servidor sem ela tenderia a sofrer dano maior com o mesmo número de conexões.
+
+\subsection{Validade de construção}
+
+\textbf{Premissa do detector por atribuição (D4).} O D4 supõe que as origens observadas na borda correspondem a fontes reais, o que requer filtragem anti-falsificação de endereço na borda, e que o atacante dispõe de um número limitado de origens. Com origens falsificadas ou uma \emph{botnet} grande, o D4 pode ser evadido. A tese do trabalho é que esse é exatamente o custo que o atacante precisa pagar: distribuir o ataque o afasta do regime de EDoS barato. A quantidade de origens é variada nos experimentos para tornar esse custo explícito em vez de presumi-lo.
+
+\textbf{Escopo das variantes de ataque.} O estudo cobre Slowloris e Slow POST. O Slow Read fica fora: sua lentidão está na leitura da resposta, e detectá-lo exige atributos bidirecionais que o pipeline atual não modela.
+
+\textbf{Detector supervisionado fora do escopo.} A família de detectores não inclui um classificador supervisionado (D3). A evidência externa indica que esse tipo de detector perde desempenho de forma acentuada quando os parâmetros do ataque de baixo volume se afastam dos vistos no treino~\cite{santos2026degradacao}, que é precisamente o que o atacante mimético faz. Ainda assim, a afirmação de que o mimetismo derruba os detectores por fluxo e por janela não se estende a detectores supervisionados sem avaliação própria.
+
+
+\textbf{Métrica de mimetismo.} O eixo de mimetismo depende de uma distância entre distribuições de atributos de fluxo. A escolha da métrica afeta a posição dos pontos no eixo; como o parâmetro de mimetismo interpola entre duas distribuições, espera-se que a ordem entre os níveis seja preservada, mas isso deve ser verificado com ambas as métricas. \pend{verificação.}
+
+\subsection{Validade interna}
+
+\textbf{Rotulagem por faixa de IP.} O rótulo vem da faixa de endereço do emissor, conhecida por construção no testbed. Isso elimina erro de rotulagem humana, mas faz da faixa de IP um oráculo. Nenhum detector pode usar essa informação na decisão. Esse requisito deve ser garantido por teste automatizado. \pend{teste.}
+
+\textbf{Artefatos de captura.} A rotação do pcap corta conexões longas, e o CICFlowMeter pode inverter a direção de fluxos sem SYN ou produzir durações negativas. A rotulagem pelas duas extremidades e o descarte de durações negativas mitigam esses efeitos; runs com cobertura de captura inferior a 95\% são refeitos.
+
+\textbf{Correções do testbed ao longo do trabalho.} Defeitos encontrados durante o desenvolvimento invalidaram conjuntos de dados anteriores: captura truncada, drenagem da única réplica ativa, pulsos encurtados, captura duplicada de cada pacote, limite de descritores no balanceador, superescalonamento no aquecimento e queda escalonada da carga benigna no fim do run. Todos os resultados reportados vêm de runs executados após essas correções, identificados pelo \emph{hash} do commit no manifesto.
+
+\textbf{Variância entre sementes.} O ambiente emulado introduz variação entre execuções mesmo com a mesma semente. O protocolo usa pelo menos 5 sementes por ponto e intervalos de confiança por \emph{bootstrap} sobre runs~\cite{efron1993bootstrap}.
+
