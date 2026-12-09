@@ -26,8 +26,11 @@ OVR="$DEMO/.edos_overrides.py"
 DTS="${DTS:-1 2 4 8 12 16 24}"
 SEEDS="${SEEDS:-1 2 3 4 5}"
 DUR="${DUR:-900}"
+# Espaço livre mínimo (GB) antes de cada rodada. Abaixo disso a varredura PARA
+# (sem disco o tshark corta a captura e a rodada sai incompleta sem erro).
+MIN_LIVRE_GB="${MIN_LIVRE_GB:-15}"
 
-pronta() { ls -1d "$DEMO"/rodadas/"$1"_*/edos_metrics.json >/dev/null 2>&1; }
+pronta() { ls -1d "$DEMO"/rodadas/"$1"_*/edos_metrics.json >/dev/null 2>&1; }  # _invalidas/ fica fora
 pasta()  { ls -1dt "$DEMO"/rodadas/"$1"_* 2>/dev/null | head -n1; }
 
 override() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
@@ -52,14 +55,33 @@ EXPERIMENT_DURATION = $DUR
 PY
 }
 
+livre_gb() { df -P -BG "$DEMO" | awk 'NR==2 {gsub("G","",$4); print $4}'; }
+
 rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt
   if pronta "$1"; then echo "-- $1 já feita, pulando"; return; fi
+  if [ "$(livre_gb)" -lt "$MIN_LIVRE_GB" ]; then
+    echo "PARADO: só $(livre_gb) GB livres (mínimo $MIN_LIVRE_GB). Libere espaço e rode de novo:"
+    echo "        as rodadas prontas são puladas."
+    exit 3
+  fi
   [ -e "$OVR" ] && { echo "ERRO: $OVR já existe (GUI aberta?)"; exit 1; }
   override "$@"; trap 'rm -f "$OVR"' EXIT
   echo "== $1 ($(date '+%d/%m %H:%M'))"
   (cd "$DEMO" && "$PY" edos.py --gui-overrides) || true
   rm -f "$OVR"; trap - EXIT
   docker ps -aq --filter name='^(lb|br0|c1|cic|w[0-9]+|l[0-9]+|a[0-9]+)$' | xargs -r docker rm -f >/dev/null
+  # Rodada que saiu incompleta (captura cortada, erro na montagem, disco cheio)
+  # vai para rodadas/_invalidas/ e é refeita na próxima chamada.
+  local d; d="$(pasta "$1")"
+  if [ -n "$d" ] && { [ ! -f "$d/edos_metrics.json" ] || \
+       grep -qE "CAPTURA INCOMPLETA|\[EDoS\] ERRO|No space left" "$d/logs/edos.log" 2>/dev/null; }; then
+    mkdir -p "$DEMO/rodadas/_invalidas"; mv "$d" "$DEMO/rodadas/_invalidas/"
+    echo "AVISO: $1 incompleta, movida para rodadas/_invalidas/ (será refeita)"
+    if [ "$(livre_gb)" -lt "$MIN_LIVRE_GB" ]; then
+      echo "PARADO: disco com $(livre_gb) GB livres."; exit 3
+    fi
+  fi
+  echo "   $(livre_gb) GB livres; $(du -sh "$d" 2>/dev/null | cut -f1) usados por $1"
 }
 
 plano() {
