@@ -1,0 +1,83 @@
+# Smoke test de coerência (antes das rodadas grandes)
+
+Objetivo: duas rodadas curtas, com o código das correções das auditorias, para
+confirmar **na prática** que os números passaram a fazer sentido antes de gastar
+horas de máquina nas rodadas de ~78 min. Nada aqui muda a superfície de ataque
+nem o autoscaler: as rodadas usam o `edos_config.py` como está e só trocam
+duração, frota e número de atacantes por um arquivo de override.
+
+| Rodada | O que é | Duração |
+|---|---|---|
+| S0 | testes unitários + estado do git + variáveis do pyDash | ~1 min |
+| S1 | benigna: 2 mixed + 1 browsing + 1 mailing + 1 pyDash, 120 Mbit/s, seed 1337 | 15 min |
+| S2 | yo-yo Slowloris, 2 atacantes, mesma frota/seed/duração da S1 | 15 min |
+
+Por que 15 min e não 10: o custo pareado (NCO/EAF) exige a mesma janela nas
+duas rodadas, e a S2 precisa de um pulso inteiro (`PULSE_ON = 720 s`) para
+mostrar o scale-out 1→2→3 com os tempos da AWS (3 datapoints de 60 s, cooldown
+300 s, 150 s de health checks). O scale-in (15 datapoints + 300 s de dreno) não
+cabe em 15 min; ele é conferido na 1ª rodada grande.
+
+## Como rodar (WSL, como root)
+
+```bash
+cd /home/mrkeepout/TCC && git fetch && git checkout <branch com estas correções>
+export PYDASH_SOURCE_DIR=/caminho/para/pydash
+export PYDASH_MEDIA_DIR=/caminho/para/conteudo-dash
+sudo -E bash lst2.0/demonstration/coerencia/rodar_smoke.sh        # S0 + S1 + S2 + conferência (~32 min)
+```
+
+Etapas separadas: `rodar_smoke.sh s0 | s1 | s2 | checar`. Feche a GUI antes
+(ela usa o mesmo `.edos_overrides.py`). O script se recusa a rodar se esse
+arquivo já existir.
+
+No fim sai `rodadas/smoke_coerencia_<data>.md` com cada item marcado
+OK / AVISO / FALHA. **Qualquer FALHA bloqueia as rodadas grandes.**
+
+## O que é conferido (e por quê)
+
+Tudo é recalculado do zero a partir dos arquivos da rodada, sem confiar no
+`edos_metrics.json`, e depois comparado com ele.
+
+**Achado 1: captura duplicada (dedup)**
+- mediana de flags SYN por conexão TCP em `final_report_conn.csv` = **2**
+  (SYN + SYN-ACK). Se der 4, cada pacote foi gravado duas vezes;
+- `capture.duplicated_capture_suspected = false` no `edos_metrics.json`;
+- todas as conexões têm o VIP numa ponta (saltos LB↔réplica descartados);
+- os fluxos cobrem ≥ 95 % da duração (captura não morreu no meio).
+
+**Achado 2: EAF somava a coluna errada**
+- bytes do atacante recalculados por `Total Length of Fwd/Bwd Packet`, só
+  fluxos com o VIP e que começam na janela aparada, **iguais** (±1 %) ao
+  `attacker_bytes` do `edos_metrics`;
+- o mesmo total pela coluna antiga (`Fwd Bytes/Bulk Avg`) é mostrado ao lado,
+  para registrar a diferença;
+- EAF pareado (S2 − S1) recalculado à mão = `paired.EAF_cost_per_MB`, e
+  `paired.warnings` vazio (mesma seed, frota, duração, limiares, commit).
+
+**Achado 3: lb.log não era coletado**
+- `logs/lb_lb.log` existe e não tem `Too many open files`, `accept failed`
+  nem `no backend in the pool`.
+
+**Demais itens**
+- artefatos: `pydash_l5/pydash_segments.csv` com linhas, um `qos_l*.csv` por
+  cliente HTTP, `attack_events_a*.csv` por atacante, pcaps;
+- manifesto: `git_dirty = false`, overrides aplicados, `CLIENT_BW_MBIT = 120`,
+  buffer do pyDash 20 s, limiares do autoscaler **medidos** (aviso se ainda
+  forem os placeholders 50/10: rode `edos_benchmark.py` antes da campanha);
+- banda: `tc` aplicado em todos os clientes e vazão p99 do pyDash ≤ 120 Mbit/s;
+- benigna: autoscaler **não** escala (senão o baseline do NCO fica
+  contaminado), sucesso HTTP ≥ 99 %, nenhum segmento do pyDash com falha,
+  buffer nunca passa de 20 s;
+- ataque: escala até ≥ 2 réplicas; 1º scale-out 180–300 s após o 1º pulso;
+  warming→active ≈ 150 s; pulso real ≈ `PULSE_ON`; fases tiradas dos
+  `attack_events` (não do relógio teórico); slowhttptest sem saídas precoces.
+
+## Testes do próprio checador
+
+```bash
+python3 -m pytest -q lst2.0/demonstration/coerencia/test_checar_coerencia.py
+```
+
+Monta um par S1/S2 sintético, roda o `edos_metrics` de verdade e confere que o
+checador aprova o par coerente e reprova captura duplicada e lb.log ausente.
