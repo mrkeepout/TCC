@@ -31,6 +31,11 @@ DTS="${DTS:-1 2 4 8 12 16 24}"
 EIXO="${EIXO:-dt}"
 CONNS="${CONNS:-5 10 20 50 100 200}"
 DT_FIXO="${DT_FIXO:-3}"
+# PREFIXO troca o nome das rodadas (varredura_folga.sh usa "folga-w<N>") e
+# EXTRA_OVR é um arquivo Python anexado ao override de TODA rodada (benignas e
+# ataques); por vir por último, vence o que está acima (FLEET, limiares...).
+PREFIXO="${PREFIXO:-varredura}"
+EXTRA_OVR="${EXTRA_OVR:-}"
 SEEDS="${SEEDS:-1 2 3 4 5}"
 DUR="${DUR:-900}"
 # Espaço livre mínimo (GB) antes de cada rodada. Abaixo disso a varredura PARA
@@ -61,6 +66,7 @@ CLIENT_BW_MBIT = 120
 EXPERIMENT_DURATION = $DUR
 PY
   [ -n "${5:-}" ] && echo "SLOW_CONNS = $5" >> "$OVR"
+  [ -n "$EXTRA_OVR" ] && cat "$EXTRA_OVR" >> "$OVR"
   return 0
 }
 
@@ -96,14 +102,14 @@ rodar() {  # $1 nome  $2 seed  $3 atacantes  $4 dt  [$5 conns]
 # nomes das rodadas de ataque: "nome dt conns" por linha
 ataques() {  # $1 seed
   if [ "$EIXO" = "conns" ]; then
-    for c in $CONNS; do echo "varredura-c$c-s$1 $DT_FIXO $c"; done
+    for c in $CONNS; do echo "$PREFIXO-c$c-s$1 $DT_FIXO $c"; done
   else
-    for dt in $DTS; do echo "varredura-dt$dt-s$1 $dt"; done
+    for dt in $DTS; do echo "$PREFIXO-dt$dt-s$1 $dt"; done
   fi
 }
 
 plano() {
-  for s in $SEEDS; do echo "varredura-benigna-s$s"; done
+  for s in $SEEDS; do echo "$PREFIXO-benigna-s$s"; done
   for s in $SEEDS; do ataques "$s" | cut -d' ' -f1; done
 }
 
@@ -112,12 +118,12 @@ if [ "${1:-}" = "plano" ]; then
 fi
 
 # 1) benignas primeiro (servem de par e de limiar)
-for s in $SEEDS; do rodar "varredura-benigna-s$s" "$s" 0 3; done
+for s in $SEEDS; do rodar "$PREFIXO-benigna-s$s" "$s" 0 3; done
 # 2) ataques, seed por seed (interromper no meio deixa seeds completas)
 for s in $SEEDS; do
   while read -r nome dt c; do
     rodar "$nome" "$s" 2 "$dt" $c < /dev/null
-    b="$(pasta "varredura-benigna-s$s")"; a="$(pasta "$nome")"
+    b="$(pasta "$PREFIXO-benigna-s$s")"; a="$(pasta "$nome")"
     if [ -n "$b" ] && [ -n "$a" ] && [ ! -f "$a/edos_metrics_pareado.json" ]; then
       (cd "$DEMO" && "$PY" edos_metrics.py --run-dir "$a" --baseline "$b" \
           --out "$a/edos_metrics_pareado.json" >/dev/null </dev/null) || echo "AVISO: métricas pareadas de $nome falharam"
@@ -125,9 +131,9 @@ for s in $SEEDS; do
   done < <(ataques "$s")
 done
 echo "== Varredura concluída. Próximo passo:"
-echo "python3 detection/furtividade/montar_dados.py --benignas $DEMO/rodadas/varredura-benigna-s* \\"
+echo "python3 detection/furtividade/montar_dados.py --benignas $DEMO/rodadas/$PREFIXO-benigna-s* \\"
 if [ "$EIXO" = "conns" ]; then
-  echo "    --ataques $DEMO/rodadas/varredura-c[0-9]* --eixo SLOW_CONNS"
+  echo "    --ataques $DEMO/rodadas/$PREFIXO-c[0-9]* --eixo SLOW_CONNS"
 else
-  echo "    --ataques $DEMO/rodadas/varredura-dt* --eixo SLOW_INTERVAL"
+  echo "    --ataques $DEMO/rodadas/$PREFIXO-dt* --eixo SLOW_INTERVAL"
 fi

@@ -456,6 +456,45 @@ BENCH_STOP_AFTER_FAILS = 2   # stop the sweep after this many consecutive failin
 SCALE_TARGET_UTIL = 0.75
 SCALE_DOWN_UTIL = 0.25
 
+# --- Replica size (Apache worker ceiling) ---
+# 0 = the image default (Ubuntu apache2, mpm_event: MaxRequestWorkers 150).
+# N > 0 = a smaller instance: every replica (and the benchmark replica) gets
+# MaxRequestWorkers = N. The Apache docs size MaxRequestWorkers by the RAM
+# available ("divide [the average process size] into your total available
+# memory"), so a smaller N stands for a smaller instance type:
+# https://httpd.apache.org/docs/2.4/misc/perf-tuning.html
+# Used to put the benign load close to the scale-out target, as target tracking
+# does in production ("the actual metric value should be at or just below the
+# target value"): https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html
+# Re-run edos_benchmark.py with the same N: it then writes
+# flows/benchmark_w<N>.json, and the thresholds come from there.
+REPLICA_MAX_WORKERS = 0
+
+
+def apache_capacity_cmd(n):
+    """Shell command (for docker exec) that caps the replica's Apache at n
+    workers and restarts it. ThreadLimit/ServerLimit only change on a full
+    restart, hence `restart` and not `graceful`."""
+    n = int(n)
+    conf = (
+        "<IfModule mpm_event_module>\\n"
+        f"  ServerLimit 1\\n  StartServers 1\\n  ThreadLimit {n}\\n"
+        f"  ThreadsPerChild {n}\\n  MinSpareThreads 1\\n"
+        f"  MaxSpareThreads {n}\\n  MaxRequestWorkers {n}\\n"
+        "</IfModule>\\n"
+        "<IfModule mpm_worker_module>\\n"
+        f"  ServerLimit 1\\n  StartServers 1\\n  ThreadLimit {n}\\n"
+        f"  ThreadsPerChild {n}\\n  MinSpareThreads 1\\n"
+        f"  MaxSpareThreads {n}\\n  MaxRequestWorkers {n}\\n"
+        "</IfModule>\\n"
+        "<IfModule mpm_prefork_module>\\n"
+        f"  StartServers 1\\n  MinSpareServers 1\\n  MaxSpareServers {n}\\n"
+        f"  ServerLimit {n}\\n  MaxRequestWorkers {n}\\n"
+        "</IfModule>\\n")
+    return ("bash -c \"printf '" + conf + "' > "
+            "/etc/apache2/conf-enabled/zz-capacidade.conf && "
+            "service apache2 restart >/dev/null 2>&1\"")
+
 # --- Output: uma pasta por rodada ---
 # Cada rodada grava tudo (capturas, final_report.csv, edos_cost.csv, qos_l*.csv,
 # pyDash, manifesto, métricas, gráfico e logs) em

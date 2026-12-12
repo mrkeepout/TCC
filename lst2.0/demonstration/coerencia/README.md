@@ -114,3 +114,21 @@ python3 detection/furtividade/montar_dados.py \
     --benignas lst2.0/demonstration/rodadas/varredura-benigna-s* \
     --ataques lst2.0/demonstration/rodadas/varredura-c[0-9]* --eixo SLOW_CONNS
 ```
+
+### Joelho detecção × dano: folga até o scale-out
+
+O ataque só gera custo se mantiver, por 3 datapoints de 60 s, conexões acima da
+**folga** H = limiar de scale-out − carga benigna. Na varredura padrão a carga
+benigna é ~1,9 conexão por datapoint e o limiar é 75 (benchmark), então
+H ≈ 73. A grade da varredura por conexões fica densa perto de H/2 por atacante:
+
+```bash
+EIXO=conns CONNS="10 20 30 40 50 75 100 200" SEEDS="1 2 3" sudo -E bash .../varredura_dt.sh
+```
+
+`varredura_folga.sh` monta o cenário de folga pequena (benigna perto do alvo,
+como o target tracking deixa em produção): frota maior (`N_CLIENTES`) e réplica
+menor (`REPLICA_MAX_WORKERS` = W no Apache, limiar medido de novo pelo
+`edos_benchmark.py`, que grava `flows/benchmark_w<W>.json`). Etapas `medir`
+(mede a carga benigna e sugere W), `bench` e `rodar`; rodadas
+`folga-w<W>-n<N>-*`.

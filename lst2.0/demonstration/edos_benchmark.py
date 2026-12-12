@@ -184,6 +184,10 @@ def main():
         printTerm(f"[benchmark] Creating web replica w1 ({web_ip})")
         nodes['w1'] = Host('w1')
         nodes['w1'].instantiate(cfg.webserver)
+        workers = int(getattr(cfg, 'REPLICA_MAX_WORKERS', 0) or 0)
+        if workers > 0:
+            printTerm(f"[benchmark] Capping w1 at MaxRequestWorkers={workers}")
+            nodes['w1'].run(cfg.apache_capacity_cmd(workers))
         attachHost(nodes['w1'], web_ip)
 
         client_ip = cfg.client_ip(1)
@@ -231,7 +235,12 @@ def main():
         'down_util': getattr(cfg, 'SCALE_DOWN_UTIL', 0.25),
         'recommended': rec,
     }
-    with open('flows/benchmark.json', 'w') as f:
+    # A capped replica (smaller instance) must not overwrite the default
+    # benchmark, which edos_config.py loads for every run.
+    workers = int(getattr(cfg, 'REPLICA_MAX_WORKERS', 0) or 0)
+    result['replica_max_workers'] = workers or None
+    out_path = f'flows/benchmark_w{workers}.json' if workers > 0 else 'flows/benchmark.json'
+    with open(out_path, 'w') as f:
         json.dump(result, f, indent=2)
 
     _report(result)
@@ -259,7 +268,8 @@ def _report(r):
     else:
         print("\n  Not enough healthy levels to recommend thresholds; "
               "widen BENCH_LEVELS or relax the SLO.")
-    print("  Detailed JSON      : flows/benchmark.json")
+    w = r.get('replica_max_workers')
+    print(f"  Detailed JSON      : flows/benchmark{'_w%d' % w if w else ''}.json")
 
 
 if __name__ == '__main__':

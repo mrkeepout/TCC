@@ -274,6 +274,10 @@ class Autoscaler(threading.Thread):
             node.instantiate(cfg.webserver, dockerCommand=docker_command)
         else:
             node.instantiate(cfg.webserver)
+        workers = int(_c('REPLICA_MAX_WORKERS', 0) or 0)
+        if workers > 0:
+            # Smaller instance: cap Apache before the replica is attached.
+            node.run(cfg.apache_capacity_cmd(workers))
         node.connect(self._bridge)
         node.setIp(ip, cfg.mask, self._bridge)
         node.setDefaultGateway(cfg.gateway, self._bridge)
