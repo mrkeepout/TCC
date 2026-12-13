@@ -1,0 +1,30 @@
+% Topologia do testbed (TikZ). Endereços de edos_config.py (sub-rede 192.168.100.0/24).
+\usetikzlibrary{positioning}
+\begin{tikzpicture}[
+  font=\footnotesize, >=stealth, node distance=4mm,
+  caixa/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm},
+  grupo/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm, double, double distance=1pt},
+  dados/.style={thick},
+  ctrl/.style={dashed, ->}]
+  % núcleo
+  \node[caixa, minimum width=17mm] (sw) {Switch\\OVS};
+  \node[caixa, above=7mm of sw] (ctl) {Controlador SDN\\{\scriptsize .102}};
+  % esquerda: origens
+  \node[grupo, left=9mm of sw, yshift=8mm] (cli) {Clientes legítimos\\{\scriptsize .51--.99, 120~Mbit/s}};
+  \node[grupo, left=9mm of sw, yshift=-8mm, fill=black!8] (atk) {Atacantes\\{\scriptsize .103+, Slowloris}};
+  % direita: serviço
+  \node[caixa, right=9mm of sw, yshift=8mm] (lb) {Balanceador\\{\scriptsize VIP .10}};
+  \node[grupo, right=9mm of sw, yshift=-8mm] (web) {Réplicas Apache\\{\scriptsize .21--.50, 1 a 3}};
+  % autoescalador no host
+  \node[caixa, above=7mm of lb, fill=black!4] (as) {Autoescalador\\{\scriptsize (no host)}};
+  % enlaces de dados
+  \draw[dados] (cli.east) -- (sw);
+  \draw[dados] (atk.east) -- (sw);
+  \draw[dados] (sw) -- node[pos=0.6, below, sloped, inner sep=1.5pt] {\scriptsize pcap} (lb.west);
+  \draw[dados] (sw) -- (web.west);
+  % plano de controle
+  \draw[ctrl] (ctl) -- node[left, inner sep=1.5pt] {\scriptsize OpenFlow} (sw);
+  \draw[ctrl] (as) -- node[right, align=left, inner sep=2pt] {\scriptsize conexões,\\[-1pt]\scriptsize health checks} (lb);
+  \draw[ctrl] (as.east) -| ([xshift=4mm]web.east) -- node[below, inner sep=1pt]{} (web.east);
+  \node[anchor=west, font=\scriptsize, align=left] at ([xshift=4.5mm]web.east |- lb.south) {cria e\\[-1pt]remove};
+\end{tikzpicture}
