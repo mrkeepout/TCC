@@ -1,0 +1,15 @@
+% Gerado por gerar_pgfplots.py; não editar à mão os dados.
+\definecolor{corA}{HTML}{257DE0}\definecolor{corC}{HTML}{F47230}\definecolor{corL}{HTML}{00B894}
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth, height=4.2cm, xmode=log, xmin=1.7, xmax=120,
+  xtick={2,4,8,12,20,40,100}, xticklabels={2,4,8,12,20,40,100}, minor xtick={},
+  xlabel={Conexões do ataque (gatilho = 14)}, ylabel={$\Delta$ custo (US\$ $\times10^{-3}$)},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize}, legend style={font=\tiny, draw=none, fill=none},
+  legend pos=south west, grid=major, grid style={gray!20}, axis lines=left]
+\addplot[corA, thick, solid, mark=*, mark size=1pt] coordinates {(2,-0.051) (4,-0.001) (8,5.485) (12,7.547) (20,7.556) (40,10.82) (100,10.89)}; \addlegendentry{VM (réplicas)}
+\addplot[corC, thick, solid, mark=*, mark size=1pt] coordinates {(2,-0.081) (4,0.146) (8,-1.391) (12,-20.36) (20,-35.51) (40,-39.15) (100,-38.67)}; \addlegendentry{banda de saída}
+\addplot[corL, thick, solid, mark=*, mark size=1pt] coordinates {(2,-0.005) (4,0.014) (8,-0.155) (12,-1.467) (20,-2.471) (40,-2.749) (100,-2.708)}; \addlegendentry{balanceador (NLCU)}
+\addplot[black, thick, dashed, mark=*, mark size=1pt] coordinates {(2,-0.137) (4,0.159) (8,3.939) (12,-14.28) (20,-30.42) (40,-31.08) (100,-30.48)}; \addlegendentry{total}
+\draw[gray!60] (axis cs:1.7,0) -- (axis cs:120,0);
+\end{axis}
+\end{tikzpicture}

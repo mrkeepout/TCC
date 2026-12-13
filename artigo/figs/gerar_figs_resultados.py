@@ -2,9 +2,16 @@
 """Figuras da Seção de Resultados a partir de janelas.csv e rodadas.csv
 (gerados por metricas_resultados.py). Uso: python3 gerar_figs_resultados.py DIR_CSV DIR_SAIDA"""
 import sys
-import numpy as np, pandas as pd, matplotlib, matplotlib.ticker
+import numpy as np, pandas as pd, matplotlib, matplotlib.ticker, matplotlib.text
 matplotlib.use('Agg'); import matplotlib.pyplot as plt
 src, out = sys.argv[1], sys.argv[2]
+# Também grava .pgf (texto), que o Overleaf aceita via \input sem upload de binário.
+matplotlib.rcParams.update({'pgf.texsystem': 'pdflatex', 'pgf.rcfonts': False})
+def salvar(fig, nome):
+    fig.savefig(f'{out}/{nome}.pdf')
+    for t in fig.findobj(matplotlib.text.Text):
+        t.set_text(t.get_text().replace('%', r'\%'))
+    fig.savefig(f'{out}/{nome}.pgf', backend='pgf')
 W = pd.read_csv(f'{src}/janelas.csv'); R = pd.read_csv(f'{src}/rodadas.csv')
 plt.rcParams.update({'font.size': 7.5, 'font.family': 'serif', 'axes.spines.top': False,
                      'axes.spines.right': False, 'axes.linewidth': .6, 'lines.linewidth': 1.4})
@@ -32,7 +39,7 @@ b.set_xticks([.15, .3, .5, 1, 2, 3, 5]); b.set_xticklabels(['0,15', '0,3', '0,5'
 for ax in (a, b): ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter()); ax.tick_params(which='minor', length=0)
 b.legend(frameon=False, fontsize=6, loc='lower right')
 a.set_title('(a)', loc='left', fontsize=7.5); b.set_title('(b)', loc='left', fontsize=7.5)
-fig.tight_layout(h_pad=.6); fig.savefig(f'{out}/fronteira.pdf')
+fig.tight_layout(h_pad=.6); salvar(fig, 'fronteira')
 # decomposição do sobrecusto no cenário C
 fig, ax = plt.subplots(figsize=(3.45, 1.9))
 r = R[R.cen == 'C']; m = r.groupby('conns')[['d_vm', 'd_bw', 'd_lb']].median()
@@ -44,4 +51,4 @@ ax.axhline(0, color='#999999', lw=.6); ax.set_xscale('log')
 ax.set_xticks(m.index); ax.set_xticklabels([int(v) for v in m.index]); ax.minorticks_off()
 ax.set_xlabel('Conexões do ataque (gatilho = 14)'); ax.set_ylabel('$\\Delta$ custo (US\\$ $\\times 10^{-3}$)')
 ax.grid(color='#e6e6e6', lw=.5); ax.legend(frameon=False, fontsize=6, ncol=1, loc='lower left')
-fig.tight_layout(); fig.savefig(f'{out}/decomposicao_c.pdf')
+fig.tight_layout(); salvar(fig, 'decomposicao_c')
