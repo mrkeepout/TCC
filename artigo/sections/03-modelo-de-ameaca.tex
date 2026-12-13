@@ -13,13 +13,13 @@ endereços reais (há filtragem anti-falsificação na borda), e conhece a polí
 de escalonamento apenas pelo que é público na documentação do provedor. O
 objetivo é aumentar a fatura da vítima e, secundariamente, degradar o serviço,
 minimizando o próprio custo, medido em origens, conexões mantidas e bytes
-enviados. O atacante usa ataques de baixa taxa (Slowloris e Slow POST), nos
-modos sustentado e Yo-Yo.
+enviados. O atacante usa o Slowloris, ataque de baixa taxa que segura conexões
+enviando o cabeçalho \ac{HTTP} aos poucos, em pulsos no modo Yo-Yo.
 
 \textbf{Defensor.} Observa o tráfego na porta do balanceador e dispõe apenas de
 tráfego legítimo para treinar e calibrar detectores. A faixa de endereços usada
 para rotular o conjunto de dados é conhecida por construção no testbed, mas
 nunca é usada na decisão de nenhum detector.
 
-\textbf{Fora do escopo.} Ataques volumétricos, Slow Read, origens falsificadas e
+\textbf{Fora do escopo.} Ataques volumétricos, Slow POST, Slow Read, origens falsificadas e
 atacantes com acesso ao plano de controle da nuvem.

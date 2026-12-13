@@ -99,8 +99,7 @@ campanha.}
 O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP seguem um
 gerador analítico no estilo do SURGE~\cite{barford1998surge}, com sessões sobre
 conexões \emph{keep-alive}, tempos de pensamento de cauda pesada, tamanhos de
-objeto com distribuição de Zipf e uma fração de requisições POST, para que a
-mera presença de POST não separe o tráfego legítimo do Slow POST. Os perfis
+objeto com distribuição de Zipf e uma fração de requisições POST. Os perfis
 (navegação, e-mail, impressão e misto) reproduzem a cadência dos comportamentos
 do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
 mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
@@ -112,7 +111,7 @@ idênticos. \pend{composição final da frota (quantidade por perfil).}
 \subsection{Ataque}
 
 O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o IP virtual,
-nas variantes Slowloris e Slow POST, com abertura de 50 conexões/s e envio de
+na variante Slowloris, com abertura de 50 conexões/s e envio de
 dados a cada 3~s. A intensidade é o número de conexões simultâneas por
 atacante, varrida numa grade que inclui a região próxima ao limiar de expansão.
 No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo: com as
@@ -120,7 +119,12 @@ regras acima, levar o grupo de 1 a 3 réplicas exige ao menos 690~s de ataque e
 trazê-lo de volta exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
 de 720~s ligados e 1.620~s desligados. Pulsos mais curtos degeneram num ataque
 sustentado, pois o grupo nunca chega a retrair. O atacante registra o horário
-real de cada pulso, usado para separar as fases nas métricas.
+real de cada pulso, usado para separar as fases nas métricas. Nas rodadas de
+15~min deste trabalho cabe um único pulso; o grupo não chega a retrair, e cada
+rodada equivale, para o autoescalador e para o detector, a um ataque
+sustentado de 720~s. A comparação econômica entre o Yo-Yo e o ataque sustentado
+ao longo de vários ciclos (rodadas de pelo menos 80~min) fica como trabalho
+futuro.
 
 \pend{atacante mimético: fluxos amostrados do gerador legítimo e pulsados a
 partir de poucas origens, com parâmetro contínuo de mimetismo de 0 (Slowloris
@@ -142,31 +146,41 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
 \begin{itemize}
   \item \textbf{D1 --- anomalia por fluxo}: distância de
   Mahalanobis~\cite{mahalanobis1936distance} de cada conexão à distribuição
-  legítima, sobre duração, pacotes por sentido, bytes/s, pacotes/s, média e
-  desvio do tempo entre chegadas e tamanho médio de pacote (com
-  $\log(1+x)$ nos atributos de cauda longa) e covariância com encolhimento de
-  Ledoit--Wolf~\cite{ledoit2004covariance};
+  legítima, sobre duração, pacotes e bytes por sentido, bytes/s, pacotes/s e
+  tamanho médio de pacote (todos em $\log(1+x)$), com covariância com
+  encolhimento de Ledoit--Wolf~\cite{ledoit2004covariance}; a conexão é
+  pontuada quando termina;
   \item \textbf{D2 --- anomalia por janela}: para cada janela deslizante de
   duração $j$, o vetor com o número de conexões, o número e a fração de
   conexões lentas, a mediana do log da duração e o número de origens
   distintas, pontuado pela distância de Mahalanobis;
-  \item \textbf{D4 --- atribuição de origem}: para cada janela, o número de
-  conexões da origem mais ativa.
+  \item \textbf{D4 --- atribuição de origem}: para cada janela, o maior número
+  de conexões abertas ao mesmo tempo por uma única origem, amostrado a cada
+  1~s. É a grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
+  \texttt{mod\_qos}~\cite{mod_qos} limitam, e é causal, pois o servidor vê a
+  conexão aberta desde o início.
 \end{itemize}
 Um ataque evade a família apenas quando evade todos os detectores.
 \pend{D3 supervisionado está fora do escopo; ver \Sec{ameacas}.}
 
 \subsection{Protocolo estatístico}
 
-As rodadas legítimas são divididas em conjuntos disjuntos de treino,
-calibração e teste. O limiar de cada detector é o quantil $1-\alpha$ dos
-escores das janelas legítimas de calibração, com $\alpha = 1\%$, e todos os
-detectores são comparados nesse ponto de operação. Reportamos \ac{AUC} e taxa de
-detecção com 1\% de \ac{FPR} por janela e, por pulso, a fração de rodadas
-em que ao menos uma janela do pulso dispara e a latência até o primeiro alarme.
-Cada ponto da grade é executado com pelo menos \res{5} sementes, e as métricas
-trazem intervalo de confiança de 95\% por \emph{bootstrap} percentil sobre as
-rodadas~\cite{efron1993bootstrap}. Cada rodada grava um manifesto com o
+Como há apenas 3 rodadas legítimas por cenário, os limiares são calibrados
+deixando uma rodada de fora (\emph{leave-one-run-out}): para cada rodada
+legítima, o modelo é ajustado com as outras duas e pontua as janelas (ou
+conexões, no D1) da rodada que ficou de fora. O limiar é o quantil
+$1-\alpha$, com $\alpha = 1\%$, desses escores reunidos, de modo que nenhum
+escore usado para fixar o limiar vem de dados que o modelo viu no ajuste. As
+rodadas de ataque são pontuadas pelo modelo ajustado com as 3 rodadas
+legítimas. O D4 não tem parâmetros ajustados, e seu limiar é o mesmo quantil
+sobre as janelas legítimas. Todos os detectores são comparados nesse ponto de
+operação; a \ac{FPR} é por janela no D2 e no D4 e por conexão no D1.
+Reportamos a \ac{AUC}, a taxa de detecção com 1\% de \ac{FPR}, a fração de
+rodadas em que ao menos uma janela do pulso dispara e a latência até o primeiro
+alarme. Cada nível da grade é executado com 3 sementes, cada uma com a rodada
+legítima de mesma semente como referência. Reportamos a mediana e a amplitude
+(mínimo e máximo) entre as sementes, pois 3 repetições não sustentam um
+intervalo de confiança por \emph{bootstrap}. Cada rodada grava um manifesto com o
 \emph{hash} do commit, a semente e a configuração efetiva; rodadas com
 alterações locais não versionadas ou captura incompleta são refeitas. As
 métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.

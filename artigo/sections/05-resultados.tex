@@ -5,15 +5,11 @@ Esta seção apresenta duas varreduras do número de conexões do ataque Slowlor
 no modo Yo-Yo (um pulso de 720~s por rodada de 15~min), com 3 sementes por
 nível e 3 rodadas legítimas por cenário. As duas diferem apenas na
 \emph{folga} entre a carga legítima e o gatilho de expansão, que é o que o
-ataque precisa vencer para gerar custo. O detector avaliado é o D2 (anomalia
-por janela); o limiar de cada janela $j$ é o percentil 99 dos escores das
-janelas legítimas de uma rodada que não entrou no treino (\emph{leave-one-run-out}),
-o que resultou numa \ac{FPR} medida de 1,0\% a 1,2\% por janela. A conexão só
-entra numa janela quando termina, que é quando o CICFlowMeter a emite.
-\pend{D1, D4, Slow POST e modo sustentado ainda não foram executados; com 3
-sementes, a seção reporta mediana e amplitude em vez do IC de 95\% previsto
-na \Sec{metodologia}, que também precisa refletir o limiar
-\emph{leave-one-run-out}.}
+ataque precisa vencer para gerar custo. Os três detectores usam o limiar
+\emph{leave-one-run-out} da \Sec{metodologia}, com \ac{FPR} medida de 1,0\%
+a 1,2\% por janela no D2, 1,0\% por conexão no D1 e de 0 a 0,6\% por janela
+no D4, cujo escore é inteiro. No D2, a conexão só entra numa janela quando
+termina, que é quando o CICFlowMeter a emite.
 
 \subsection{Capacidade da réplica e folga}
 \label{sec:res-capacidade}
@@ -156,6 +152,52 @@ longa chega tarde demais, os 3 pontos de 60~s exigidos pelo
 \emph{target tracking} deixam ao defensor cerca de 2,5~min entre o alarme e a
 primeira cobrança.
 
+\textbf{D1 e D4.} A \Tab{d1d4} mostra os outros dois detectores nos mesmos
+níveis. O D1 classifica 99\% das conexões Slowloris no cenário~A e 94\% no
+cenário~C, sem as sondas, com \ac{AUC} de 0,99, e fica acima de 94\% em todos
+os níveis dos dois cenários, inclusive com 2 conexões. A conexão Slowloris é
+extrema por si só: longa, com poucos bytes e quase nenhuma resposta. Há dois
+custos. A latência é de cerca de 21~s, pois a conexão só é pontuada quando o
+\texttt{mod\_reqtimeout} a encerra. E 1\% de \ac{FPR} por conexão equivale a
+0,7 alarme falso por minuto no cenário~A e 1,2 no cenário~C, que têm 69 e 122
+conexões legítimas por minuto; na prática, o D1 precisaria agregar alarmes
+por origem ou por janela, o que o aproxima do D2 e do D4.
+
+O D4 depende do número de conexões por origem. Nas rodadas legítimas, nenhum
+cliente manteve mais de 3 conexões abertas ao mesmo tempo no cenário~A, nem
+mais de 5 no cenário~C, e esses são os limiares. No cenário~A, cada atacante
+mantém dezenas de conexões, e o D4 detecta 100\% das janelas em todos os
+níveis, com o primeiro alarme cerca de 13~s após o início do pulso ($j=5$~s).
+No cenário~C, com 2 ou 4 conexões (1 ou 2 por atacante) a detecção é nula; com
+8 conexões (4 por atacante, perto do máximo legítimo), de 63\% a 75\%; e a
+partir de 12, de 100\%. Como 4 conexões por origem já ficam no limite, um
+atacante que dividisse as 8 conexões lucrativas entre 4 origens tenderia a
+evadir o D4, embora não o D1; não medimos esse caso.
+
+\begin{table}[t]
+\centering
+\caption{Detecção do D1 (por conexão) e do D4 (por janela) com 1\% de \ac{FPR}
+no primeiro nível lucrativo de cada cenário (mediana de 3 sementes). No D4,
+retirar as sondas muda a detecção em no máximo 1,4 ponto.}
+\label{tab:d1d4}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Cenário A (100 conexões)} & \multicolumn{3}{c}{Cenário C (8 conexões)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Detector & AUC & s/ sond. & Lat. (s) & AUC & s/ sond. & Lat. (s) \\
+\midrule
+D1 (conexão)     & 0,99 & 99\%  & 21 & 0,99 & 94\% & 5 \\
+D4, $j=5$~s      & 1,00 & 100\% & 13 & 0,99 & 63\% & 15 \\
+D4, $j=10$~s     & 1,00 & 100\% & 18 & 0,99 & 69\% & 20 \\
+D4, $j=20$~s     & 1,00 & 100\% & 28 & 0,99 & 73\% & 30 \\
+D4, $j=30$~s     & 1,00 & 100\% & 38 & 0,99 & 75\% & 40 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
 \subsection{Fronteira entre custo, furtividade e dano}
 \label{sec:res-fronteira}
 
@@ -164,11 +206,12 @@ expansão. No cenário~A, os níveis que evadem parte das janelas (até 80
 conexões) não geram custo, e os que geram custo (a partir de 100 conexões) são
 detectados em pelo menos 95\% das janelas com $j\ge20$~s, mesmo sem as sondas.
 A evasão só existe para janelas curtas ($j\le10$~s), e não depende do número de
-conexões. No cenário~C, o único nível que evade o detector (2 conexões, 4\% a
-21\% de detecção sem sondas) não gera custo; o único lucrativo (8 conexões) é
+conexões. No cenário~C, o único nível que evade o D2 (2 conexões, 4\% a
+21\% de detecção sem sondas) não gera custo e ainda é visto pelo D1; o único lucrativo (8 conexões) é
 detectado em 89\% das janelas de 10~s e em 100\% das de 30~s; e acima disso o
 ataque deixa de ser \ac{EDoS}. Nos dois regimes, portanto, a região furtiva e
-lucrativa é vazia para o Slowloris com $j\ge20$~s: o joelho fica entre a folga
+lucrativa é vazia para o Slowloris com $j\ge20$~s, e a família como um todo
+não é evadida em nenhum nível, pois o D1 reconhece cada conexão: o joelho fica entre a folga
 e o ponto em que o ataque passa a degradar o serviço, e esse intervalo, estreito
 quando a folga é pequena, já é visível para o D2.
 \pend{repetir a fronteira com o atacante mimético e com mais origens, que é
