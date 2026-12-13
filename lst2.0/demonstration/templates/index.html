@@ -159,14 +159,14 @@
                     <!-- Tráfego benigno -->
                     <section class="card p-6">
                         <h2 class="font-semibold text-ink-900 flex items-center gap-2 mb-4 pb-3 border-b border-cloud-200">
-                            👥 Tráfego benigno <span class="text-xs font-normal text-slate2-500 ml-auto">{{ fleetTotal }}/49 clientes</span>
+                            👥 Tráfego benigno <span class="text-xs font-normal text-slate2-500 ml-auto">{{ fleetTotal }}/303 clientes</span>
                         </h2>
                         <div class="space-y-2">
                             <div v-for="(row,i) in config.FLEET" :key="i" class="flex items-center gap-2">
                                 <select v-model="row.profile" :disabled="isRunning" class="field px-3 py-1.5 flex-1">
                                     <option v-for="p in PROFILES" :value="p">{{ p }}</option>
                                 </select>
-                                <input type="number" min="0" max="49" v-model.number="row.count" :disabled="isRunning" class="field px-3 py-1.5 w-20 text-right">
+                                <input type="number" min="0" max="303" v-model.number="row.count" :disabled="isRunning" class="field px-3 py-1.5 w-20 text-right">
                                 <button @click="removeFleetRow(i)" :disabled="isRunning || config.FLEET.length<=1" class="text-slate2-400 hover:text-red-500 px-2 disabled:opacity-30" title="Remover">✕</button>
                             </div>
                             <button @click="addFleetRow" :disabled="isRunning" class="text-sm text-teal-600 hover:text-teal-500 mt-1 disabled:opacity-40">+ Adicionar perfil</button>
@@ -779,7 +779,7 @@
                 if (config.MIN_REPLICAS > config.MAX_REPLICAS) return toast('Réplicas mínimas não podem exceder as máximas', 'error'), false;
                 if (config.SCALE_DOWN_CONN >= config.SCALE_UP_CONN) return toast('Scale-down deve ser menor que scale-up', 'error'), false;
                 if (!config.FLEET) return toast('Configure o tráfego benigno', 'error'), false;
-                if (fleetTotal.value > 49) return toast('Máximo de 49 clientes benignos (faixa de IP .51-.99)', 'error'), false;
+                if (fleetTotal.value > 303) return toast('Máximo de 303 clientes benignos (192.168.100.51-.99 e 192.168.101.1-.254)', 'error'), false;
                 if (config.NUM_ATTACKERS > 152) return toast('Máximo de 152 atacantes (faixa de IP .103-.254)', 'error'), false;
                 if (pydashSelected.value && !config.PYDASH_SOURCE_DIR)
                     return toast('Informe o diretório do checkout local do pyDash', 'error'), false;

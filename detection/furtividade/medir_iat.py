@@ -35,7 +35,9 @@ def main(dirs):
     for d in dirs:
         man = json.load(open(os.path.join(d, 'run_manifest.json')))
         fleet = man.get('fleet_expanded') or []
-        perfil = {f"192.168.100.{50 + i}": p for i, p in enumerate(fleet, start=1)}
+        # mesma alocação de edos_config.client_ip: l1-l49 em .100.51-.99, l50+ em .101.x
+        perfil = {(f"192.168.100.{50 + i}" if i <= 49 else f"192.168.101.{i - 49}"): p
+                  for i, p in enumerate(fleet, start=1)}
         c = pd.read_csv(os.path.join(d, 'final_report_conn.csv'))
         c = c[c['Server IP'].astype(str) == VIP]
         c['ini'] = pd.to_numeric(c['Start Epoch (s)'], errors='coerce')

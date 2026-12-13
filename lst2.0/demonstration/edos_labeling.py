@@ -33,13 +33,18 @@
 
 from typing import List, Tuple
 
-# Host-role octet ranges on the EDoS /24 (mirror the allocation in edos_config:
-# web_ip = 20+i, client_ip = 50+i, attacker_ip = 102+i, lb_vip = .10). Kept as a
-# superset of the configured fleet sizes so it stays valid as they grow: the
-# fleets have no fixed cap, so each range spans its whole collision-free block.
+# Host-role ranges on the EDoS /23 (mirror the allocation in edos_config:
+# web_ip = 20+i, client_ip = 50+i then 192.168.101.(i-49), attacker_ip = 102+i,
+# lb_vip = .10). Kept as a superset of the configured fleet sizes so it stays
+# valid as they grow: each range spans its whole collision-free block.
+# Roles are decided on the FULL address, not the last octet alone: on the /23,
+# 192.168.101.10 is a client, not the LB.
+NET_MAIN = '192.168.100.'          # LB, replicas, clients l1-l49, attackers
+NET_CLIENTS2 = '192.168.101.'      # extra benign clients l50+ (.1-.254)
 LB_OCTET = 10
 BACKEND_OCTETS = range(21, 51)    # web replica IP slots (.21-.50)
 CLIENT_OCTETS = range(51, 100)    # benign clients l1..l49 (.51-.99)
+CLIENT2_OCTETS = range(1, 255)    # benign clients l50..l303 (192.168.101.1-.254)
 ATTACKER_OCTETS = range(103, 255)  # external attackers a1..a152 (.103-.254)
 
 # CICFlowMeter column headers we touch.
@@ -59,10 +64,29 @@ def _last_octet(ip: str):
         return None
 
 
+def _split(ip: str):
+    """(network prefix 'a.b.c.', last octet) or (None, None)."""
+    try:
+        ip = ip.strip()
+        net, last = ip.rsplit('.', 1)
+        return net + '.', int(last)
+    except (ValueError, AttributeError):
+        return None, None
+
+
+def is_lb(ip: str) -> bool:
+    net, octet = _split(ip)
+    return net == NET_MAIN and octet == LB_OCTET
+
+
 def classify(ip: str) -> str:
-    """Map an IP to a host role on the testbed /24."""
-    octet = _last_octet(ip)
+    """Map an IP to a host role on the testbed /23."""
+    net, octet = _split(ip)
     if octet is None:
+        return 'other'
+    if net == NET_CLIENTS2:
+        return 'client' if octet in CLIENT2_OCTETS else 'other'
+    if net != NET_MAIN:
         return 'other'
     if octet == LB_OCTET:
         return 'lb'
@@ -244,9 +268,9 @@ def _num(cols, i, default=0.0):
 def _server_side(a, b):
     """Which endpoint ((ip, port), ...) is the server: the LB VIP if present,
     else the lower port."""
-    if _last_octet(a[0]) == LB_OCTET:
+    if is_lb(a[0]):
         return a, b
-    if _last_octet(b[0]) == LB_OCTET:
+    if is_lb(b[0]):
         return b, a
     try:
         return (a, b) if int(a[1]) <= int(b[1]) else (b, a)

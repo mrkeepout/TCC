@@ -26,9 +26,15 @@ webserver = repository + ':web'          # scalable backend (Apache on :80)
 linuxclient = repository + ':linuxclient'  # load balancer, attackers and clients
 pydashclient = repository + ':pydashclient'
 
-# --- Network layout: everything lives on a single /24 behind br0 ---
+# --- Network layout: everything lives on a single /23 behind br0 ---
+# 192.168.100.0/23 = 192.168.100.0-192.168.101.255, one L2 segment. The first
+# /24 keeps the original layout (LB, replicas, first 49 clients, control plane,
+# attackers); the second /24 (192.168.101.1-.254) only holds extra benign
+# clients (l50 onward), so a fleet of up to MAX_CLIENTS fits without touching
+# any other block. Every host gets the /23 mask, so both halves are on-link.
 subnet = '192.168.100.'
-mask = 24
+subnet_clients2 = '192.168.101.'
+mask = 23
 br_ip = subnet + '100'          # bridge address inside the switch container
 gateway = subnet + '101'        # host-side veth: default gateway + Internet exit
 controller_ip = subnet + '102'
@@ -51,10 +57,18 @@ def web_ip(i: int) -> str:
     return subnet + str(20 + i)
 
 
+CLIENTS_BLOCK1 = 49                    # l1..l49 on 192.168.100.51-.99
+MAX_CLIENTS = CLIENTS_BLOCK1 + 254     # + l50..l303 on 192.168.101.1-.254
+
+
 def client_ip(i: int) -> str:
-    # Legitimate clients occupy .51 .. .99 (l1 -> .51); up to 49 clients, no
-    # artificial cap. The block ends before .100 (bridge/gateway/controller).
-    return subnet + str(50 + i)
+    # Legitimate clients: l1..l49 on 192.168.100.51-.99 (the block ends before
+    # .100 = bridge/gateway/controller), then l50.. on 192.168.101.1-.254.
+    if 1 <= i <= CLIENTS_BLOCK1:
+        return subnet + str(50 + i)
+    if CLIENTS_BLOCK1 < i <= MAX_CLIENTS:
+        return subnet_clients2 + str(i - CLIENTS_BLOCK1)
+    raise ValueError(f"client {i} outside 1..{MAX_CLIENTS}")
 
 
 def attacker_ip(i: int) -> str:
@@ -72,7 +86,7 @@ SEED = 1337
 
 # --- Benign fleet (configurable: how many, and which type) ---
 # Declarative fleet: each entry picks a client PROFILE and how many of it to run.
-# createClients() expands this into individual client containers on .51..59 and
+# createClients() expands this into individual client containers (client_ip) and
 # launches client_profiles.py with the chosen profile. Grow the list without
 # touching the orchestration code. Profiles: browsing | mailing | printing
 # | mixed (HTTP in client_profiles.py) | pydash (local DASH player).

@@ -297,8 +297,8 @@ quando a rodada vem da GUI, `config_gui.json`.
 - **`final_report.csv`** — estatísticas de fluxo geradas pelo
   [CICFlowMeter](https://www.unb.ca/cic/research/applications.html), já
   **deduplicadas** (só a borda cliente↔LB; o hop interno LB↔réplica é descartado)
-  e **rotuladas** na coluna `Label` por faixa de IP (`attack` p/ `.103–.254`,
-  `benign` p/ `.51–.99`). O rótulo checa **os dois extremos** do fluxo, então uma
+  e **rotuladas** na coluna `Label` por faixa de IP (`attack` p/ `192.168.100.103–.254`,
+  `benign` p/ `192.168.100.51–.99` e `192.168.101.1–.254`; a rede é uma /23). O rótulo checa **os dois extremos** do fluxo, então uma
   conexão slow cortada pela rotação do pcap (direção invertida pelo CICFlowMeter)
   ainda é rotulada corretamente. Ver [`edos_labeling.py`](edos_labeling.py).
 - **`run_manifest.json`** — manifesto do run (git SHA, timestamp, semente,

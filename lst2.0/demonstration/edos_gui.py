@@ -258,7 +258,7 @@ def get_defaults():
         'PYDASH_TRAFFIC_SHAPING': getattr(
             edos_config, 'PYDASH_TRAFFIC_SHAPING', False),
         'subnet': getattr(edos_config, 'subnet', '192.168.100.'),
-        'mask': getattr(edos_config, 'mask', 24),
+        'mask': getattr(edos_config, 'mask', 23),
         'TARGET_PORT': getattr(edos_config, 'TARGET_PORT', 80)
     }
     return jsonify(defaults)

@@ -40,6 +40,37 @@ def test_octet_ranges_match_edos_config():
     assert lab.classify(cfg.web_ip(10)) == 'backend'   # .30: leaked in old runs
 
 
+def test_second_client_block_on_the_23():
+    import edos_config as cfg
+    assert cfg.mask == 23
+    assert cfg.client_ip(cfg.CLIENTS_BLOCK1) == '192.168.100.99'
+    assert cfg.client_ip(cfg.CLIENTS_BLOCK1 + 1) == '192.168.101.1'
+    assert cfg.client_ip(cfg.MAX_CLIENTS) == '192.168.101.254'
+    for bad in (0, cfg.MAX_CLIENTS + 1):
+        try:
+            cfg.client_ip(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f'client_ip({bad}) should fail')
+    ips = [cfg.client_ip(i) for i in range(1, cfg.MAX_CLIENTS + 1)]
+    assert len(set(ips)) == len(ips)
+    others = {cfg.lb_vip, cfg.br_ip, cfg.gateway, cfg.controller_ip}
+    others |= {cfg.web_ip(i) for i in range(1, cfg.WEB_IP_SLOTS + 1)}
+    others |= {cfg.attacker_ip(i) for i in range(1, 153)}
+    assert not others & set(ips)
+    assert all(lab.classify(ip) == 'client' for ip in ips)
+    # Last octet alone would make these LB / backend / attacker: they are clients.
+    for ip in ('192.168.101.10', '192.168.101.30', '192.168.101.103'):
+        assert lab.classify(ip) == 'client', ip
+        assert not lab.is_lb(ip)
+        assert not lab.is_internal_hop(LB, ip)
+    assert lab.label_for('192.168.101.103', LB) == 'benign'
+    # Addresses outside the testbed are 'other', whatever their last octet.
+    assert lab.classify('91.189.91.81') == 'other'
+    assert lab.classify('10.0.0.10') == 'other'
+
+
 def test_label_is_flip_robust():
     assert lab.label_for(A, LB) == 'attack'
     assert lab.label_for(LB, A) == 'attack'
