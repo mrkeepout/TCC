@@ -1,42 +1,185 @@
 \section{Resultados}
 \label{sec:resultados}
 
-\res{Todos os valores desta seção serão obtidos na campanha com o pipeline
-corrigido (branch fix/auditoria-fases). A estrutura abaixo indica as
-perguntas, figuras e tabelas planejadas.}
+Esta seção apresenta duas varreduras do número de conexões do ataque Slowloris
+no modo Yo-Yo (um pulso de 720~s por rodada de 15~min), com 3 sementes por
+nível e 3 rodadas legítimas por cenário. As duas diferem apenas na
+\emph{folga} entre a carga legítima e o gatilho de expansão, que é o que o
+ataque precisa vencer para gerar custo. O detector avaliado é o D2 (anomalia
+por janela); o limiar de cada janela $j$ é o percentil 99 dos escores das
+janelas legítimas de uma rodada que não entrou no treino (\emph{leave-one-run-out}),
+o que resultou numa \ac{FPR} medida de 1,0\% a 1,2\% por janela. A conexão só
+entra numa janela quando termina, que é quando o CICFlowMeter a emite.
+\pend{D1, D4, Slow POST e modo sustentado ainda não foram executados; com 3
+sementes, a seção reporta mediana e amplitude em vez do IC de 95\% previsto
+na \Sec{metodologia}, que também precisa refletir o limiar
+\emph{leave-one-run-out}.}
 
-\subsection{Capacidade da réplica e limiares}
-\pend{curva de sucesso e p95 por concorrência; joelho medido e limiares
-derivados.}
+\subsection{Capacidade da réplica e folga}
+\label{sec:res-capacidade}
+
+No cenário~A, a réplica usa o Apache padrão da imagem (\emph{mpm\_event} com
+150 \emph{workers}). A varredura de concorrência mediu o joelho em 100 conexões
+simultâneas, o que fixa os limiares em 75 e 25 conexões por réplica. A frota
+legítima de 5 clientes mantém cerca de 2 conexões ativas (máximo de 5), ou
+seja, 3\% do gatilho: o ataque dispõe de uma folga de cerca de 73 conexões
+antes de qualquer cobrança adicional.
+
+Essa folga só existe porque o grupo não retrai abaixo de uma réplica. Em regime,
+o \emph{target tracking} mantém a métrica ``no valor-alvo ou logo
+abaixo''~\cite{aws_target_tracking}, e o \ac{HPA} ajusta o número de réplicas
+na proporção entre a métrica atual e a desejada~\cite{k8s_hpa}; um operador
+real teria uma réplica menor ou mais carga. O cenário~C reproduz esse regime em
+escala: limitamos o Apache a 7 \emph{workers} por réplica (o
+\texttt{MaxRequestWorkers} é dimensionado pela memória da
+instância~\cite{apache_perftuning}) e usamos 20 clientes. O joelho medido caiu
+para 18 conexões (limiares de 14 e 4), e a carga legítima média de 8,4
+conexões (máximo de 9,4) ocupa 60 a 67\% do gatilho. O que se preserva entre
+os cenários são as razões carga/gatilho e ataque/capacidade, não os valores
+absolutos.
 
 \subsection{Custo e dano por intensidade de ataque}
-\pend{NCO, EAF e dano ao usuário por número de conexões por atacante, para
-Slowloris e Slow POST, nos modos sustentado e Yo-Yo, com IC de 95\%.}
+\label{sec:res-custo}
+
+A \Tab{custo} resume o sobrecusto e o dano por nível. No cenário~A, nenhum
+ataque de até 80 conexões escalou o grupo: o \ac{NCO} ficou entre $-0{,}5\%$ e
+$+5{,}9\%$, variação de banda e de \acs{NLCU}, não de réplica. Mesmo 80 conexões
+nominais ficam abaixo do gatilho porque o \texttt{mod\_reqtimeout} encerra cada
+conexão Slowloris em cerca de 21~s e o atacante precisa reabri-la, o que reduz
+a média por ponto de 60~s. A primeira expansão ocorre com 100 conexões, cerca
+de 181~s após o início do pulso (3 pontos acima do gatilho), com \ac{NCO} de
+$+13{,}9\%$; a partir de 200 conexões o grupo satura em 3 réplicas e o \ac{NCO}
+estabiliza em $+22\%$ a $+23\%$. Só com 400 conexões os clientes legítimos são
+afetados (93\% de sucesso durante o pulso).
 
 \begin{table}[t]
 \centering
-\caption{Sobrecusto e dano por cenário (média e IC 95\%).}
+\caption{Sobrecusto e dano por nível de ataque (mediana de 3 sementes;
+amplitude entre colchetes). Sucesso e p95 são dos clientes HTTP legítimos
+durante o pulso.}
 \label{tab:custo}
-\begin{tabular}{@{}lccc@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}clcrrr@{}}
 \toprule
-Cenário & NCO (\%) & Sucesso (\%) & p95 (ms) \\
+Cen. & Conexões & Réplicas & \multicolumn{1}{c}{NCO (\%)} & Sucesso (\%) & p95 (ms) \\
 \midrule
-Legítimo         & --          & \res{x} & \res{x} \\
-Slowloris sust.  & \res{x}     & \res{x} & \res{x} \\
-Slowloris Yo-Yo  & \res{x}     & \res{x} & \res{x} \\
-Slow POST sust.  & \res{x}     & \res{x} & \res{x} \\
-Slow POST Yo-Yo  & \res{x}     & \res{x} & \res{x} \\
+A & 20        & 1 & $+1{,}1$ {\scriptsize[0,6; 3,8]}     & 100,0 & 13 \\
+A & 40        & 1 & $-0{,}3$ {\scriptsize[$-$0,5; 5,8]}  & 100,0 & 31 \\
+A & 60        & 1 & $+1{,}5$ {\scriptsize[$-$0,2; 5,3]}  & 100,0 & 44 \\
+A & 80        & 1 & $+3{,}3$ {\scriptsize[0,6; 5,9]}     & 100,0 & 44 \\
+A & 100       & 2 & $+13{,}9$ {\scriptsize[12,0; 19,3]}  & 100,0 & 43 \\
+A & 150       & 2 & $+13{,}7$ {\scriptsize[13,5; 20,3]}  & 100,0 & 61 \\
+A & 200       & 3 & $+21{,}7$ {\scriptsize[21,4; 27,1]}  & 100,0 & 107 \\
+A & 400       & 3 & $+23{,}1$ {\scriptsize[22,0; 26,7]}  & 92,8  & 1.089 \\
+\midrule
+C & 2         & 1 & $-0{,}2$ {\scriptsize[$-$0,3; 0,5]}  & 100,0 & 14 \\
+C & 4         & 1 & $+0{,}3$ {\scriptsize[$-$0,3; 0,5]}  & 100,0 & 15 \\
+C & 8         & 2 & $+6{,}5$ {\scriptsize[0,5; 10,8]}    & 86,2  & 3.516 \\
+C & 12        & 2 & $-23{,}7$ {\scriptsize[$-$24,3; $-$19,9]} & 57,2 & 2.924 \\
+C & 20        & 2 & $-50{,}5$ {\scriptsize[$-$50,9; $-$42,7]} & 49,0 & 4.080 \\
+C & 40        & 3 & $-51{,}5$ {\scriptsize[$-$52,1; $-$51,2]} & 29,6 & 2.942 \\
+C & 100       & 3 & $-50{,}5$ {\scriptsize[$-$50,9; $-$50,3]} & 43,6 & \res{41} \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
+No cenário~C, como a carga legítima já ocupa a maior parte do gatilho, 8
+conexões de ataque bastam para expandir o grupo (\Fig{fronteira}a), com
+\ac{NCO} de $+6{,}5\%$. É o único nível em que o ataque é \ac{EDoS} no sentido
+estrito. A partir de 12 conexões o \ac{NCO} fica negativo: a \Fig{decomposicao}
+mostra que o custo de VM continua a subir com as réplicas extras, mas os
+clientes legítimos deixam de ser atendidos, os bytes enviados caem até 83\% e a
+banda de saída, que domina a fatura, despenca. O ataque passa a ser uma negação
+de serviço convencional: derruba o serviço e reduz a conta da vítima.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/decomposicao_c.pdf}
+\caption{Decomposição do sobrecusto pareado no cenário~C (mediana de 3
+sementes por rodada de 15~min). Acima de 8 conexões, a queda da banda de saída
+supera o custo das réplicas extras.}
+\label{fig:decomposicao}
+\end{figure}
+
 \subsection{Detectabilidade}
-\pend{AUC e taxa de detecção com FPR de 1\% para D1, D2 e D4; probabilidade
-de detecção por pulso em função da janela $j$.}
+\label{sec:res-deteccao}
+
+A \Tab{deteccao} mostra o desempenho do D2 no primeiro nível que gera custo em
+cada cenário. Por pulso, a detecção foi de 100\% em todas as rodadas, pois
+basta uma janela em alarme em 720~s. Por janela, o fator dominante é $j$: no
+cenário~A a \ac{AUC} vai de 0,90 ($j=5$~s) a 1,00 ($j\ge20$~s), e a taxa de
+detecção a 1\% de \ac{FPR}, de 34\% a 100\%, praticamente sem variar com o
+número de conexões. A assinatura do Slowloris é uma conexão de cerca de 21~s
+com quase nenhum byte; como a conexão só entra na janela quando termina, janelas
+curtas raramente contêm uma.
+
+\begin{table}[t]
+\centering
+\caption{Detecção do D2 por janela com 1\% de \ac{FPR} no primeiro nível
+lucrativo de cada cenário: 100 conexões em A e 8 em C (mediana de 3 sementes).
+``Sem sondas'' descarta as requisições de verificação do \texttt{slowhttptest}.}
+\label{tab:deteccao}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}crrrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Cenário A (100 conexões)} & \multicolumn{4}{c}{Cenário C (8 conexões)} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+$j$ (s) & AUC & Det. & s/ sond. & Lat. (s) & AUC & Det. & s/ sond. & Lat. (s) \\
+\midrule
+5  & 0,90 & 34\%  & 34\%  & 23 & 1,00 & 96\%  & 83\%  & 15 \\
+10 & 0,97 & 55\%  & 53\%  & 22 & 1,00 & 100\% & 89\%  & 20 \\
+20 & 1,00 & 100\% & 95\%  & 28 & 1,00 & 100\% & 96\%  & 30 \\
+30 & 1,00 & 100\% & 100\% & 38 & 1,00 & 100\% & 100\% & 40 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Dois cuidados qualificam esses números. Primeiro, o \texttt{slowhttptest}
+verifica a disponibilidade do alvo com requisições completas a partir do IP do
+atacante (cerca de 460 por rodada); elas aumentam o número de conexões e de
+origens na janela. Descontá-las reduz pouco a detecção no cenário~A, mas a
+reduz de forma marcante no nível mais baixo do cenário~C (de 98\% para 6\% em
+$j=10$~s com 2 conexões), e um atacante real não precisaria delas. Por isso a
+\Fig{fronteira} usa a detecção sem sondas. Segundo, no cenário~C a degradação
+dos clientes legítimos também altera as janelas: a partir de 4 conexões, o
+detector dispara mesmo com todas as conexões do atacante removidas, ou seja,
+parte da detecção vem do dano e não da assinatura.
+
+A latência até o primeiro alarme foi de 15 a 40~s, conforme $j$, contra 181~s
+até a primeira réplica no cenário~A e 187 a 367~s no cenário~C. Diferentemente
+de avaliações com autoescalador simulado e gatilho instantâneo, em que a janela
+longa chega tarde demais, os 3 pontos de 60~s exigidos pelo
+\emph{target tracking} deixam ao defensor cerca de 2,5~min entre o alarme e a
+primeira cobrança.
 
 \subsection{Fronteira entre custo, furtividade e dano}
-\pend{para cada nível de mimetismo e número de origens: custo do atacante,
-probabilidade de evadir a família e NCO.}
+\label{sec:res-fronteira}
 
-\blueplaceholder{Figura principal: fronteira entre custo do atacante,
-probabilidade de evasão e NCO.}
+A \Fig{fronteira} reúne os dois cenários com o eixo normalizado pelo gatilho de
+expansão. No cenário~A, os níveis que evadem parte das janelas (até 80
+conexões) não geram custo, e os que geram custo (a partir de 100 conexões) são
+detectados em pelo menos 95\% das janelas com $j\ge20$~s, mesmo sem as sondas.
+A evasão só existe para janelas curtas ($j\le10$~s), e não depende do número de
+conexões. No cenário~C, o único nível que evade o detector (2 conexões, 4\% a
+21\% de detecção sem sondas) não gera custo; o único lucrativo (8 conexões) é
+detectado em 89\% das janelas de 10~s e em 100\% das de 30~s; e acima disso o
+ataque deixa de ser \ac{EDoS}. Nos dois regimes, portanto, a região furtiva e
+lucrativa é vazia para o Slowloris com $j\ge20$~s: o joelho fica entre a folga
+e o ponto em que o ataque passa a degradar o serviço, e esse intervalo, estreito
+quando a folga é pequena, já é visível para o D2.
+\pend{repetir a fronteira com o atacante mimético e com mais origens, que é
+onde se espera que a região furtiva se abra.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fronteira.pdf}
+\caption{(a) Sobrecusto pareado e (b) detecção do D2 por janela, sem as sondas
+do \texttt{slowhttptest}, em função das conexões do ataque divididas pelo
+gatilho de expansão (75 em A, 14 em C). Pontos claros: rodadas; linhas:
+medianas.}
+\label{fig:fronteira}
+\end{figure}
