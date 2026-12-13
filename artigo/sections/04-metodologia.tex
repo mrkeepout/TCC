@@ -35,9 +35,10 @@ CICFlowMeter~\cite{lashkari2017cicflowmeter}.
 \begin{figure}[t]
 \centering
 \resizebox{\columnwidth}{!}{\input{figs/topologia.tex}}
-\caption{Topologia do testbed. Todos os nós estão na sub-rede
-192.168.100.0/24; a captura é feita na porta do balanceador. Linhas
-tracejadas indicam controle; linhas cheias, tráfego.}
+\caption{Topologia lógica do testbed. Todos os nós estão na sub-rede
+192.168.100.0/24 e ligados ao mesmo switch; a captura é feita na porta do
+balanceador. Linhas cheias indicam tráfego; tracejadas, controle (o
+autoescalador roda no host e não está no caminho dos pacotes).}
 \label{fig:topologia}
 \end{figure}
 
