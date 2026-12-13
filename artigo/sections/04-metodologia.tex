@@ -66,8 +66,20 @@ término:
 O grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
 da capacidade medida de uma réplica: uma varredura de concorrência identifica o
 joelho de saturação (maior concorrência que mantém 99\% de sucesso e
-p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse joelho
-(\res{limiares medidos}).
+p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse joelho.
+
+\subsection{Cenários}
+
+Comparamos dois cenários que diferem na folga entre a carga legítima e o
+gatilho de expansão. No cenário~A, a réplica usa o Apache padrão da imagem
+(\emph{mpm\_event} com 150 \emph{workers}); o joelho medido é de 100
+conexões e os limiares, de 75 e 25 conexões por réplica. No cenário~C, o Apache
+é limitado a 7 \emph{workers} por réplica, o que corresponde a uma instância
+menor, já que o \texttt{MaxRequestWorkers} é dimensionado pela
+memória~\cite{apache_perftuning}; o joelho cai para 18 conexões e os limiares,
+para 14 e 4. O cenário~C é um modelo em escala do regime em que o
+\emph{target tracking} opera, com a carga perto do valor-alvo
+(\Sec{res-capacidade}).
 
 \subsection{Modelo de custo}
 
@@ -89,10 +101,14 @@ distingue economicamente um Yo-Yo de um ataque sustentado. O perfil de
 referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h, NLB a
 US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
 novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída.
-Perfis com ALB, Azure e GCP servem à análise de sensibilidade. A cobrança fixa
+Para a análise de sensibilidade, o mesmo consumo é reprecificado com o
+perfil AWS com ALB (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
+ativas, 25 conexões novas/s ou 1~GB/h) e com o do GCP (e2-medium a
+US\$~0,0335/h, US\$~0,008/GiB processado no balanceador e US\$~0,12/GB de
+saída). A cobrança fixa
 por hora do balanceador é omitida, pois é igual com e sem ataque e se cancela
-no sobrecusto. \pend{conferir os preços contra a calculadora pública na data da
-campanha.}
+no sobrecusto. \pend{conferir os preços (em especial os do GCP) contra as
+calculadoras públicas.}
 
 \subsection{Tráfego legítimo}
 
@@ -100,20 +116,23 @@ O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP seguem um
 gerador analítico no estilo do SURGE~\cite{barford1998surge}, com sessões sobre
 conexões \emph{keep-alive}, tempos de pensamento de cauda pesada, tamanhos de
 objeto com distribuição de Zipf e uma fração de requisições POST. Os perfis
-(navegação, e-mail, impressão e misto) reproduzem a cadência dos comportamentos
+(navegação, e-mail e misto) reproduzem a cadência dos comportamentos
 do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
 mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
 na faixa dos \emph{players} reais, repetição do vídeo até o fim da rodada e
 novas tentativas por segmento. Cada cliente combina a semente da rodada com seu
 identificador, o que torna a frota determinística sem que os clientes sejam
-idênticos. \pend{composição final da frota (quantidade por perfil).}
+idênticos. No cenário~A, a frota tem 5 clientes (2 mistos, 1 de navegação, 1
+de e-mail e 1 pyDash); no cenário~C, 20 clientes (9 mistos, 5 de navegação, 5
+de e-mail e 1 pyDash).
 
 \subsection{Ataque}
 
 O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o IP virtual,
 na variante Slowloris, com abertura de 50 conexões/s e envio de
-dados a cada 3~s. A intensidade é o número de conexões simultâneas por
-atacante, varrida numa grade que inclui a região próxima ao limiar de expansão.
+dados a cada 3~s. Há 2 atacantes, cada um com o mesmo número de conexões
+simultâneas; a intensidade reportada é o total das duas origens, varrida numa
+grade que inclui a região próxima ao limiar de expansão.
 No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo: com as
 regras acima, levar o grupo de 1 a 3 réplicas exige ao menos 690~s de ataque e
 trazê-lo de volta exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
@@ -125,12 +144,6 @@ rodada equivale, para o autoescalador e para o detector, a um ataque
 sustentado de 720~s. A comparação econômica entre o Yo-Yo e o ataque sustentado
 ao longo de vários ciclos (rodadas de pelo menos 80~min) fica como trabalho
 futuro.
-
-\pend{atacante mimético: fluxos amostrados do gerador legítimo e pulsados a
-partir de poucas origens, com parâmetro contínuo de mimetismo de 0 (Slowloris
-puro) a 1 (indistinguível por fluxo) e número de origens variado à parte.
-Definir a métrica de distância entre distribuições (Wasserstein ou
-Kolmogorov--Smirnov por atributo).}
 
 \subsection{Rotulagem}
 
@@ -152,16 +165,17 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
   pontuada quando termina;
   \item \textbf{D2 --- anomalia por janela}: para cada janela deslizante de
   duração $j$, o vetor com o número de conexões, o número e a fração de
-  conexões lentas, a mediana do log da duração e o número de origens
-  distintas, pontuado pela distância de Mahalanobis;
+  conexões lentas (abaixo de 1.000~B/s), a mediana do log da duração e o
+  número de origens distintas, pontuado pela distância de Mahalanobis; as
+  janelas avançam em passos de 5~s;
   \item \textbf{D4 --- atribuição de origem}: para cada janela, o maior número
   de conexões abertas ao mesmo tempo por uma única origem, amostrado a cada
   1~s. É a grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
   \texttt{mod\_qos}~\cite{mod_qos} limitam, e é causal, pois o servidor vê a
   conexão aberta desde o início.
 \end{itemize}
-Um ataque evade a família apenas quando evade todos os detectores.
-\pend{D3 supervisionado está fora do escopo; ver \Sec{ameacas}.}
+Um ataque evade a família apenas quando evade todos os detectores. Um
+detector supervisionado está fora do escopo (\Sec{ameacas}).
 
 \subsection{Protocolo estatístico}
 
@@ -183,6 +197,10 @@ legítima de mesma semente como referência. Reportamos a mediana e a amplitude
 intervalo de confiança por \emph{bootstrap}. Cada rodada grava um manifesto com o
 \emph{hash} do commit, a semente e a configuração efetiva; rodadas com
 alterações locais não versionadas ou captura incompleta são refeitas. As
+rodadas legítimas do cenário~A foram executadas num commit anterior ao das
+rodadas de ataque; entre os dois, o código da emulação mudou apenas no limite
+opcional de \emph{workers}, desligado nesse cenário, e uma rodada refeita
+(40 conexões, semente 2) não registrou o commit. As
 métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
 
 \subsection{Métricas econômicas e de dano}
@@ -192,14 +210,11 @@ métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
   $NCO = (C_{ataque} - C_{leg})/C_{leg}$, em que $C_{leg}$ é o custo de uma
   rodada sem atacante com a mesma semente, o que isola o custo atribuível ao
   ataque do escalonamento causado pela carga legítima.
-  \item \textbf{\Ac{EAF}}: $EAF$, o sobrecusto da vítima
-  por unidade de recurso do atacante, inspirado na potência dos ataques
-  RoQ~\cite{guirguis2004roq}. \pend{definição final de custo do atacante:
-  bytes enviados ou conexões-segundo mantidas.}
-  \item \textbf{Desperdício}: fração dos réplica-segundos faturados que cai nas
-  fases desligadas do Yo-Yo ou em inicialização e drenagem.
-  \item \textbf{Dano ao usuário}: taxa de sucesso (2xx/3xx), percentis
-  p50/p95/p99 da latência, conexões cortadas na drenagem e, para o
-  \emph{streaming}, interrupções de reprodução e qualidade média, separados por
-  fase do ataque.
+  \item \textbf{\Ac{EAF}}: o sobrecusto pareado da vítima dividido pelas
+  conexões-hora que o atacante mantém (conexões simultâneas $\times$ duração
+  do pulso), em US\$ por mil conexões-hora. É a eficiência econômica do
+  ataque, inspirada na potência dos ataques RoQ~\cite{guirguis2004roq}.
+  \item \textbf{Dano ao usuário}: taxa de sucesso (2xx/3xx) e p95 da latência
+  dos clientes HTTP legítimos durante o pulso; as falhas entram no p95 com o
+  tempo até o tempo-limite de 5~s do cliente.
 \end{itemize}

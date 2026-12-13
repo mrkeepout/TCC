@@ -10,10 +10,17 @@ e do Network Load Balancer, um modelo de cobrança parametrizado por preços
 públicos e clientes legítimos com navegação, e-mail e \emph{streaming} DASH.
 Sobre esse ambiente, medimos a relação entre o custo do atacante, sua
 detectabilidade por uma família de detectores treinados apenas em tráfego
-benigno e o dano imposto ao provedor e ao usuário legítimo. Os resultados
-indicam \res{sobrecusto normalizado de X\%} com \res{Y} conexões por atacante e
-que \res{a atribuição de origem permanece informativa quando o mimetismo por
-fluxo derruba os demais detectores}.
+benigno e o dano imposto ao provedor e ao usuário legítimo. Com a configuração
+padrão do Apache, 100 conexões Slowloris a partir de 2 origens bastam para
+expandir o grupo e elevar a fatura em 14\%, e 400 conexões, em 23\%, sem
+degradar o usuário até 200 conexões. Todo nível que gera custo, porém, é
+detectado em pelo menos 95\% das janelas de 20~s ou mais por um detector de
+anomalia por janela, e mais de 94\% das conexões do ataque são reconhecidas
+individualmente. Quando a folga entre a carga legítima e o gatilho de expansão
+é pequena, 8 conexões já geram custo, mas acima disso o ataque derruba o
+serviço e reduz a fatura: o EDoS vira negação de serviço convencional. Para o
+Slowloris, a região em que o ataque é ao mesmo tempo lucrativo e furtivo é
+vazia.
 \end{abstract}
 
 \begin{IEEEkeywords}

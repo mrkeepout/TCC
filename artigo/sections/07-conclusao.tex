@@ -4,11 +4,27 @@
 Este trabalho estendeu o LST~2.0 com elasticidade e medição de custo que seguem
 o comportamento documentado de um provedor de nuvem e, sobre esse ambiente,
 caracterizou ataques EDoS de baixa taxa pelo custo do atacante, pela
-detectabilidade e pelo dano à vítima. \res{Resumo dos achados principais.}
+detectabilidade e pelo dano à vítima.
 
-Como trabalhos futuros, destacam-se a replicação dos experimentos em nuvem
-comercial, a inclusão de detectores supervisionados e adaptativos na família
-avaliada e a mitigação no plano de controle SDN.
+O Slowloris causa \ac{EDoS} de fato contra um autoescalador guiado por
+conexões: com a configuração padrão do Apache, 100 conexões de 2 origens
+elevam a fatura em 14\% e 400, em 23\%, sem que o usuário legítimo perceba até
+200 conexões. O que decide se o ataque gera custo é a folga entre a carga
+legítima e o gatilho de expansão, não o intervalo entre envios, que o
+\texttt{mod\_reqtimeout} torna irrelevante. Com folga grande, o atacante
+precisa de muitas conexões; com folga pequena, 8 bastam, mas acima disso o
+ataque derruba o serviço e reduz a fatura. Em nenhum dos dois regimes o ataque
+lucrativo passa despercebido: com janelas de 20~s ou mais, o detector por
+janela o identifica em pelo menos 95\% das janelas, o detector por conexão
+reconhece mais de 94\% das conexões em qualquer nível, e o alarme chega 2,5~min
+antes da primeira cobrança.
+
+Como trabalhos futuros, destacam-se: o atacante que imita o tráfego legítimo
+e distribui o ataque entre mais origens, onde se espera que a região furtiva
+se abra; a comparação entre Yo-Yo e ataque sustentado em rodadas com vários
+ciclos; o modelo literal com réplica padrão e cerca de 120 clientes; o Slow
+POST contra um serviço que aceite corpo de requisição; e a replicação em nuvem
+comercial.
 
 \section*{Agradecimentos}
 \pend{agradecimentos.}
