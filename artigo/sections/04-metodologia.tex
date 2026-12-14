@@ -172,8 +172,10 @@ grade que inclui a região próxima ao limiar de expansão.
 No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo: com as
 regras acima, levar o grupo de 1 a 3 réplicas exige ao menos 690~s de ataque e
 trazê-lo de volta exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
-de 720~s ligados e 1.620~s desligados. Pulsos mais curtos degeneram num ataque
-sustentado, pois o grupo nunca chega a retrair. O atacante registra o horário
+de 720~s ligados e 1.620~s desligados. Pulsos mais curtos tornam-se um ataque
+sustentado, pois o grupo nunca chega a retrair: a retração exige 15~min
+abaixo do limiar inferior, respeita o \emph{cooldown} e ainda mantém a réplica
+em drenagem durante o \emph{deregistration delay}. O atacante registra o horário
 real de cada pulso, usado para separar as fases nas métricas. Nas rodadas de
 15~min deste trabalho cabe um único pulso; o grupo não chega a retrair, e cada
 rodada equivale, para o autoescalador e para o detector, a um ataque
