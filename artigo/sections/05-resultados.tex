@@ -132,7 +132,8 @@ de 8 conexões, o \ac{EAF} fica negativo, pois a fatura cai.
 
 Para verificar se esses resultados dependem dos preços da AWS, recalculamos o
 custo de cada rodada com outros dois perfis de cobrança: o consumo é o mesmo,
-só mudam os preços. Trocar o NLB pelo ALB altera o \ac{NCO} em menos de 0,5
+só mudam os preços. Trocar o balanceador de camada de transporte (\acs{NLB}) pelo de
+camada de aplicação (\acs{ALB}) altera o \ac{NCO} em menos de 0,5
 ponto percentual, pois mesmo centenas de conexões Slowloris ficam muito abaixo
 das 3.000 conexões ativas que uma \acs{LCU} comporta. No GCP, o \ac{NCO} cai
 cerca de um terço. Com 100 conexões em A, fica em 9,6\%, contra 14,6\% na

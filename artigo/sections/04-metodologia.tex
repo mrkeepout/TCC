@@ -45,7 +45,8 @@ autoescalador roda no host e não está na rota dos pacotes).}
 \subsection{Autoescalador e ciclo de vida das réplicas}
 
 O modelo de referência é um grupo do \ac{EC2} Auto Scaling atrás de um
-\ac{NLB} com \emph{listener} TCP. O sinal de carga é o
+\ac{NLB}, o balanceador da AWS que opera na camada de transporte: ele
+repassa conexões TCP sem ler o conteúdo HTTP. O sinal de carga é o
 número de conexões ativas por réplica, amostrado a cada 5~s e agregado em
 pontos de 60~s, como a estatística média do CloudWatch~\cite{aws_target_tracking}.
 A expansão ocorre após 3 pontos consecutivos acima do limiar superior e a
@@ -134,7 +135,8 @@ US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 cone
 novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída (primeira faixa de
 transferência para a internet)~\cite{aws_ec2_pricing}.
 Para a análise de sensibilidade, o mesmo consumo é reprecificado com o
-perfil AWS com ALB (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
+perfil AWS com \ac{ALB}, o outro balanceador da AWS, que opera na camada de
+aplicação e lê cada requisição HTTP (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
 ativas, 25 conexões novas/s ou 1~GB/h) e com o do \ac{GCP} (e2-medium a
 US\$~0,0335/h, US\$~0,008/GiB ($2^{30}$ bytes) processado no balanceador e US\$~0,12/GB de
 saída). A cobrança fixa
