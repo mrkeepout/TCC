@@ -114,12 +114,16 @@ calculadoras públicas.}
 
 \subsection{Tráfego legítimo}
 
-O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP seguem um
-gerador analítico no estilo do SURGE~\cite{barford1998surge}, com sessões sobre
-conexões \emph{keep-alive}, \emph{think times} de cauda pesada, tamanhos de
-objeto com distribuição de Zipf e uma fração de requisições POST. Os perfis
-(navegação, e-mail e misto) reproduzem a cadência dos comportamentos
-do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
+O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP vêm de um
+gerador inspirado no SURGE~\cite{barford1998surge}, de forma simplificada: cada
+cliente faz sessões sobre uma conexão \emph{keep-alive}, com \emph{think times}
+lognormais de cauda pesada entre páginas, tamanhos de objeto sorteados com
+pesos de Zipf e uma fração de requisições POST. O SURGE fornece a estrutura,
+mas não os parâmetros: os perfis e a faixa dos \emph{think times} seguem os
+comportamentos do LST~2.0. Há três perfis: navegação, e-mail e misto, que a
+cada sessão sorteia navegação, e-mail ou impressão. Os \emph{think times}
+ficam entre 1 e 40~s, com medianas de 6~s na navegação, 20~s no e-mail e
+25~s na impressão. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
 mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
 na faixa dos \emph{players} reais, repetição do vídeo até o fim da rodada e
 novas tentativas por segmento. Cada cliente combina a semente da rodada com seu
