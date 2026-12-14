@@ -22,18 +22,22 @@ máximo 5), cerca de 3\% desse gatilho. Sobra, portanto, uma folga de cerca de
 73 conexões: até esse ponto, o atacante pode abrir conexões sem que o grupo
 escale, e o custo extra para a vítima é praticamente nulo.
 
-Essa folga só existe porque o grupo não retrai abaixo de uma réplica. Em regime,
-o \emph{target tracking} mantém a métrica ``no valor-alvo ou logo
-abaixo''~\cite{aws_target_tracking}, e o \ac{HPA} ajusta o número de réplicas
-na proporção entre a métrica atual e a desejada~\cite{k8s_hpa}; um operador
-real teria uma réplica menor ou mais carga. O cenário~C reproduz esse regime em
-escala: limitamos o Apache a 7 \emph{workers} por réplica (o
-\texttt{MaxRequestWorkers} é dimensionado pela memória da
-instância~\cite{apache_perftuning}) e usamos 20 clientes. O ponto de saturação medido caiu
-para 18 conexões (limiares de 14 e 4), e a carga legítima média de 8,4
-conexões (máximo de 9,4) ocupa 60 a 67\% do gatilho. O que se preserva entre
-os cenários são as razões carga/gatilho e ataque/capacidade, não os valores
-absolutos.
+Uma folga tão grande, porém, não é realista. Ela só existe porque o grupo
+nunca tem menos de uma réplica, e essa réplica fica quase ociosa. Na prática,
+os autoescaladores mantêm a carga perto do gatilho: o \emph{target tracking}
+da AWS ajusta a capacidade para que a métrica fique próxima do valor-alvo,
+sem ultrapassá-lo~\cite{aws_target_tracking}, e o \ac{HPA} do Kubernetes
+calcula o número de réplicas pela razão entre a métrica atual e a
+desejada~\cite{k8s_hpa}. Com tão pouca carga, um operador real escolheria uma
+instância menor. O cenário~C reproduz esse regime em escala. Limitamos o
+Apache a 7 \emph{workers} por réplica, o que equivale a uma instância menor,
+pois o \texttt{MaxRequestWorkers} é dimensionado pela
+memória~\cite{apache_perftuning}, e aumentamos a frota para 20 clientes. Com
+isso, o ponto de saturação caiu para 18 conexões (limiares de 14 e 4), e a
+carga legítima, de 8,4 conexões em média (máximo de 9,4), passou a ocupar de
+60 a 67\% do gatilho. Os números absolutos de conexões mudam de um cenário
+para outro; o que se preserva é a proporção entre a carga e o gatilho e entre
+o ataque e a capacidade da réplica.
 
 \subsection{Custo e dano por intensidade de ataque}
 \label{sec:res-custo}
