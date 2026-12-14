@@ -16,8 +16,12 @@ minimizando o próprio custo, medido em origens, conexões mantidas e bytes
 enviados. O atacante usa o Slowloris, ataque de baixa vazão que segura conexões
 enviando o cabeçalho \ac{HTTP} aos poucos, em pulsos no modo Yo-Yo.
 
-\textbf{Defensor.} Observa o tráfego na porta do balanceador e dispõe apenas de
-tráfego legítimo para treinar e calibrar detectores. A faixa de endereços usada
+\textbf{Defensor.} É o operador da aplicação, que paga pelos recursos da nuvem.
+Ele observa o tráfego entre o switch e o balanceador e dispõe apenas de tráfego
+legítimo para treinar e calibrar os detectores. Os detectores são causais: cada
+decisão usa só o tráfego observado até aquele instante, de modo que poderiam
+operar em tempo real. Neste trabalho, porém, eles são avaliados \emph{offline} sobre a
+captura de cada rodada, e o alarme não aciona nenhuma mitigação. A faixa de endereços usada
 para rotular o conjunto de dados é conhecida por construção no testbed, mas
 nunca é usada na decisão de nenhum detector.
 
