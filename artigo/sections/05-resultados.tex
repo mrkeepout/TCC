@@ -259,6 +259,10 @@ com $j\le10$~s e para o D3 com poucas conexões por origem, e se fecha para o
 D2 com $j\ge20$~s e para o D1, que reconhece cada conexão. A faixa em que o ataque gera custo fica entre a folga
 e o ponto em que o ataque passa a degradar o serviço, e esse intervalo, estreito
 quando a folga é pequena, já é visível para o D2.
+A \Fig{superficie} mostra a detecção do D2 em todas as combinações de
+conexões e janela. Em A, a superfície sobe com a janela e quase não muda com o
+número de conexões; em C, ela sobe rápido com as conexões e chega a 98\% ou
+mais em qualquer janela a partir de 12 conexões.
 Um atacante que imite o tráfego legítimo e use mais origens é onde se espera
 que a região furtiva se abra, e fica como trabalho futuro.
 
@@ -271,3 +275,12 @@ gatilho de expansão (75 em A, 14 em C). Pontos claros: rodadas; linhas:
 medianas.}
 \label{fig:fronteira}
 \end{figure}
+
+\begin{figure*}[t]
+\centering
+\input{figs/superficie.tex}
+\caption{Detecção do D2 por janela, sem as sondas do \texttt{slowhttptest}, em
+função do número de conexões do ataque e da janela $j$, com 1\% de \ac{FPR}
+(mediana de 3 \emph{seeds}): (a) folga grande; (b) folga pequena.}
+\label{fig:superficie}
+\end{figure*}
