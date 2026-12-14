@@ -43,9 +43,11 @@ o ataque e a capacidade da réplica.
 \label{sec:res-custo}
 
 A \Tab{custo} resume o sobrecusto e o dano em cada nível de ataque. No
-cenário~A, nenhum ataque de até 80 conexões fez o grupo escalar. O \ac{NCO}
-ficou entre $-0{,}5\%$ e $+5{,}9\%$, e essa variação vem da banda e das
-\acs{NLCU} do balanceador, não de réplicas extras. Mesmo 80 conexões ficam
+cenário~A, nenhum ataque de até 80 conexões fez o grupo escalar. O
+\acf{NCO}, o aumento percentual da fatura causado pelo ataque, ficou entre
+$-0{,}5\%$ e $+5{,}9\%$. Essa variação vem da banda de saída e do consumo do
+balanceador, cobrado em unidades de capacidade (\emph{Network Load Balancer
+Capacity Units}, \acs{NLCU}), e não de réplicas extras. Mesmo 80 conexões ficam
 abaixo do gatilho de 75 porque o \texttt{mod\_reqtimeout} encerra cada conexão
 Slowloris em cerca de 21~s; o atacante precisa reabri-la, e esse vaivém reduz
 a média de conexões em cada ponto de 60~s.
