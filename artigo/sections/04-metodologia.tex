@@ -75,15 +75,14 @@ uma quando a média cai abaixo de 25.
 
 \subsection{Evolução do desenho experimental}
 
-Os dois cenários finais resultam de cerca de 200 rodadas executadas ao longo do
+Os dois cenários finais resultam de cerca de 160 rodadas executadas ao longo do
 desenvolvimento, das quais 74 compõem os resultados. As primeiras campanhas,
 com poucos clientes legítimos, deixavam o atacante responsável pela maior parte
 do tráfego e revelaram defeitos no testbed: captura interrompida quando uma
 réplica saía, autoescalador drenando a única réplica ativa, pulsos de ataque
 truncados e superprovisionamento durante a inicialização. Esses defeitos
 invalidaram cerca de 40 rodadas. Em seguida, testamos um cenário de alta
-utilização, com 49 clientes, e uma campanha preliminar com 39 configurações.
-Ambos tinham três limitações: cada configuração rodou uma única vez, o limiar
+utilização, com 49 clientes, que tinha três limitações: cada configuração rodou uma única vez, o limiar
 do detector foi calibrado com os mesmos dados do treino, e o sobrecusto foi
 calculado em relação a uma réplica ligada o tempo todo, e não a uma rodada sem
 ataque. Corrigidos esses pontos,
