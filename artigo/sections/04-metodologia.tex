@@ -73,6 +73,25 @@ mostra que ela satura com cerca de 100 conexões simultâneas. O autoescalador
 pede uma nova réplica quando a média passa de 75 conexões por réplica e remove
 uma quando a média cai abaixo de 25.
 
+\subsection{Evolução do desenho experimental}
+
+Os dois cenários finais resultam de cerca de 200 rodadas executadas ao longo do
+desenvolvimento, das quais 74 compõem os resultados. As primeiras campanhas,
+com poucos clientes legítimos, deixavam o atacante responsável pela maior parte
+do tráfego e revelaram defeitos no testbed: captura interrompida quando uma
+réplica saía, autoescalador drenando a única réplica ativa, pulsos de ataque
+truncados e superprovisionamento durante a inicialização. Esses defeitos
+invalidaram cerca de 40 rodadas. Em seguida, um cenário de alta utilização,
+com 49 clientes, e uma campanha preliminar de 39 configurações com
+autoescalador simulado tinham uma única rodada por ponto, limiar calibrado
+sobre os próprios dados de treino e sobrecusto medido contra o custo mínimo
+teórico, e não contra uma rodada legítima pareada. Corrigidos esses pontos,
+adotamos o protocolo descrito nesta seção. Uma varredura do intervalo entre
+envios do atacante mostrou que esse fator é irrelevante, pois o
+\texttt{mod\_reqtimeout} derruba as conexões lentas em cerca de 20~s, e
+deslocou o eixo de furtividade para o número de conexões, o que levou aos
+cenários A e C.
+
 \subsection{Cenários}
 
 Comparamos dois cenários que diferem na folga entre a carga legítima e o
