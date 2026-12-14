@@ -197,15 +197,17 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
 \begin{itemize}
   \item \textbf{D1 --- anomalia por fluxo}: distância de
   Mahalanobis~\cite{mahalanobis1936distance} de cada conexão à distribuição
-  legítima, sobre duração, pacotes e bytes por sentido, bytes/s, pacotes/s e
+  legítima, em relação da duração, pacotes e bytes por sentido, bytes/s, pacotes/s e
   tamanho médio de pacote (todos em $\log(1+x)$), com covariância com
   encolhimento de Ledoit--Wolf~\cite{ledoit2004covariance}; a conexão é
   pontuada quando termina;
-  \item \textbf{D2 --- anomalia por janela}: para cada janela deslizante de
-  duração $j$, o vetor com o número de conexões, o número e a fração de
-  conexões lentas (abaixo de 1.000~B/s), a mediana do log da duração e o
-  número de origens distintas, pontuado pela distância de Mahalanobis; as
-  janelas avançam em passos de 5~s;
+  \item \textbf{D2 --- anomalia por janela}: o tráfego é dividido em janelas de
+  $j$ segundos, que avançam de 5 em 5~s. Cada janela é resumida por cinco
+  medidas: quantas conexões houve, quantas delas eram lentas (abaixo de
+  1.000~B/s) e que fração do total elas representam, a duração mediana das
+  conexões (em escala logarítmica) e quantas origens distintas apareceram. O
+  escore da janela é a distância de Mahalanobis desse resumo em relação às
+  janelas legítimas;
   \item \textbf{D3 --- atribuição de origem}: para cada janela, o maior número
   de conexões abertas ao mesmo tempo por uma única origem, amostrado a cada
   1~s. É a grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
