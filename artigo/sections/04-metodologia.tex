@@ -24,7 +24,7 @@ controlador \ac{SDN} (\Fig{topologia}).
   disjuntas e externas ao grupo de réplicas.
 \end{itemize}
 O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos com
-\texttt{tc}, valor próximo da mediana global de banda larga fixa medida em
+\texttt{tc} (\emph{traffic control}, ferramenta do Linux), valor próximo da mediana global de banda larga fixa medida em
 2026~\cite{ookla2026}; sem esse limite, os clientes baixariam a centenas de
 Mbit/s pela ponte local e o \emph{buffer} do pyDash, um \emph{player} de vídeo, nunca esvaziaria.
 Já os atacantes não são limitados, pois ataques lentos quase não usam banda. A
@@ -68,7 +68,7 @@ término:
 Para este experimento, o grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
 da capacidade medida de uma réplica: uma varredura de concorrência identifica o
 ponto de saturação (o maior ponto de concorrência que mantém 99\% de sucesso e
-p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse ponto. No cenário~A, por exemplo, cada réplica tem 150 \emph{workers}, mas a varredura
+p95, o 95º percentil da latência, $\le$~500~ms), e os limiares são 75\% e 25\% desse ponto. No cenário~A, por exemplo, cada réplica tem 150 \emph{workers}, mas a varredura
 mostra que ela satura com cerca de 100 conexões simultâneas. O autoescalador
 pede uma nova réplica quando a média passa de 75 conexões por réplica e remove
 uma quando a média cai abaixo de 25.
@@ -129,14 +129,14 @@ conexões novas por segundo ($R_{nov}$) e o volume processado por hora ($G_h$);
 cada uma é dividida pela capacidade de uma unidade ($d$), e cobra-se apenas a
 maior~\cite{aws_elb_pricing}. A terceira é o tráfego de saída $B_{sai}$, os
 bytes enviados aos clientes; a entrada não é cobrada~\cite{aws_ec2_pricing}. O perfil de
-referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h~\cite{aws_ec2_pricing}, NLB a
+referência é o da \ac{AWS} (região us-east-1): EC2 t3.medium a US\$~0,0416/h~\cite{aws_ec2_pricing}, NLB a
 US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
 novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída (primeira faixa de
 transferência para a internet)~\cite{aws_ec2_pricing}.
 Para a análise de sensibilidade, o mesmo consumo é reprecificado com o
 perfil AWS com ALB (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
-ativas, 25 conexões novas/s ou 1~GB/h) e com o do GCP (e2-medium a
-US\$~0,0335/h, US\$~0,008/GiB processado no balanceador e US\$~0,12/GB de
+ativas, 25 conexões novas/s ou 1~GB/h) e com o do \ac{GCP} (e2-medium a
+US\$~0,0335/h, US\$~0,008/GiB ($2^{30}$ bytes) processado no balanceador e US\$~0,12/GB de
 saída). A cobrança fixa
 por hora do balanceador é omitida, pois é igual com e sem ataque e se cancela
 no sobrecusto. \pend{conferir os preços (em especial os do GCP) contra as
@@ -185,8 +185,9 @@ futuro.
 
 \subsection{Rotulagem}
 
-O rótulo é atribuído pela faixa de IP e verifica as duas extremidades do fluxo,
-pois uma conexão lenta cortada na rotação do \emph{pcap} perde o SYN e o
+O rótulo é atribuído pela faixa de endereço \ac{IP} e verifica as duas extremidades do fluxo,
+pois uma conexão lenta cortada na rotação do arquivo de captura (\emph{pcap}, de \emph{packet capture}) perde o
+segmento SYN (\emph{synchronize}), que abre a conexão \acs{TCP}, e o
 CICFlowMeter pode inverter origem e destino. Fragmentos da mesma conexão são
 consolidados num registro por conexão, e fluxos com duração negativa, artefato
 conhecido do CICFlowMeter, são descartados.

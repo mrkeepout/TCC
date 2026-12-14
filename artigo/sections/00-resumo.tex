@@ -4,9 +4,9 @@ autoescalonamento da nuvem para transferir o dano à conta da vítima. Ataques
 de baixa vazão, como o Slowloris, são candidatos naturais a esse papel:
 seguram conexões com volume mínimo de tráfego e, contra um autoescalador guiado
 por conexões ativas, forçam o provisionamento de novas réplicas para aguentar essa nova carga artificial. Este
-trabalho estende o testbed emulado LST~2.0, permitindo a elasticidade do ambiente através do balanceamento de carga e autoescalonamento de máquinas, que reproduzem a semântica documentada do Amazon EC2 Auto Scaling
+trabalho estende o testbed emulado LST~2.0 (\emph{Lightweight SDN Testbed}), permitindo a elasticidade do ambiente através do balanceamento de carga e autoescalonamento de máquinas, que reproduzem a semântica documentada do Amazon EC2 (\emph{Elastic Compute Cloud}) Auto Scaling
 e do Network Load Balancer, um modelo de cobrança parametrizado por preços
-públicos e clientes legítimos com navegação, e-mail e \emph{streaming} DASH.
+públicos e clientes legítimos com navegação, e-mail e \emph{streaming} DASH (\emph{Dynamic Adaptive Streaming over HTTP}).
 Nesse ambiente, medimos a relação entre o custo do atacante, sua
 detectabilidade por uma família de detectores treinados apenas em tráfego
 benigno e o dano imposto ao provedor e ao usuário legítimo. Com a configuração
