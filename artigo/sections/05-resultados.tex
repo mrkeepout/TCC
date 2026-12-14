@@ -42,21 +42,27 @@ o ataque e a capacidade da réplica.
 \subsection{Custo e dano por intensidade de ataque}
 \label{sec:res-custo}
 
-A \Tab{custo} resume o sobrecusto e o dano por nível. No cenário~A, nenhum
-ataque de até 80 conexões escalou o grupo: o \ac{NCO} ficou entre $-0{,}5\%$ e
-$+5{,}9\%$, variação de banda e de \acs{NLCU}, não de réplica. Mesmo 80 conexões
-nominais ficam abaixo do gatilho porque o \texttt{mod\_reqtimeout} encerra cada
-conexão Slowloris em cerca de 21~s e o atacante precisa reabri-la, o que reduz
-a média por ponto de 60~s. Pelo mesmo motivo, o intervalo entre os envios do
-Slowloris não importa: numa varredura preliminar no cenário~A (intervalos de 1
-a 24~s, 200 conexões por atacante, 3 \emph{seeds}), o \ac{NCO} ficou entre 22\% e
-26\% e a detecção por trecho de 60~s, em 100\%, pois o servidor encerra a
-conexão em cerca de 21~s qualquer que seja o intervalo. Por isso a intensidade
-é medida em conexões. A primeira expansão ocorre com 100 conexões, cerca
-de 181~s após o início do pulso (3 pontos acima do gatilho), com \ac{NCO} de
-$+13{,}9\%$; a partir de 200 conexões o grupo satura em 3 réplicas e o \ac{NCO}
-estabiliza em $+22\%$ a $+23\%$. Só com 400 conexões os clientes legítimos são
-afetados (93\% de sucesso durante o pulso).
+A \Tab{custo} resume o sobrecusto e o dano em cada nível de ataque. No
+cenário~A, nenhum ataque de até 80 conexões fez o grupo escalar. O \ac{NCO}
+ficou entre $-0{,}5\%$ e $+5{,}9\%$, e essa variação vem da banda e das
+\acs{NLCU} do balanceador, não de réplicas extras. Mesmo 80 conexões ficam
+abaixo do gatilho de 75 porque o \texttt{mod\_reqtimeout} encerra cada conexão
+Slowloris em cerca de 21~s; o atacante precisa reabri-la, e esse vaivém reduz
+a média de conexões em cada ponto de 60~s.
+
+O grupo escala pela primeira vez com 100 conexões, cerca de 181~s após o
+início do pulso, o tempo de acumular 3 pontos acima do gatilho, e o \ac{NCO}
+sobe para $+13{,}9\%$. A partir de 200 conexões, o grupo chega ao máximo de 3
+réplicas e o \ac{NCO} se estabiliza entre $+22\%$ e $+23\%$. Os clientes
+legítimos só são afetados com 400 conexões, quando a taxa de sucesso cai para
+93\% durante o pulso.
+
+O mesmo encerramento em cerca de 21~s explica por que o intervalo entre os
+envios do Slowloris não importa. Numa varredura preliminar no cenário~A, com
+intervalos de 1 a 24~s, 200 conexões por atacante e 3 \emph{seeds}, o
+\ac{NCO} ficou entre 22\% e 26\% e todos os trechos de 60~s com ataque foram
+detectados, qualquer que fosse o intervalo. Por isso, a intensidade do ataque
+é medida em número de conexões.
 
 \begin{table}[t]
 \centering
