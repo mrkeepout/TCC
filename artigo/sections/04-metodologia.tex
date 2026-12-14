@@ -277,7 +277,8 @@ primeiros 15~s e os últimos 60~s de cada rodada.
   \item \textbf{Dano ao usuário}: mede o que o usuário legítimo sente durante o
   pulso, com duas métricas dos clientes HTTP. A primeira é a taxa de sucesso,
   a fração de requisições respondidas com código de status 2xx ou 3xx. A
-  segunda é o p95 da latência, o tempo abaixo do qual ficam 95\% das
-  requisições. Uma requisição que falha entra no p95 com o tempo-limite do
+  segunda é o p95 da latência: 95\% das requisições são respondidas em
+  até esse tempo, e só 5\% demoram mais. Diferente da média, o p95 mostra o
+  que acontece com os usuários mais prejudicados. Uma requisição que falha entra no p95 com o tempo-limite do
   cliente, de 5~s, para que as falhas não fiquem de fora da conta.
 \end{itemize}
