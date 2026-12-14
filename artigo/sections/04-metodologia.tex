@@ -5,7 +5,7 @@ Esta seção descreve o testbed, o modelo de custo, o tráfego legítimo e de
 ataque, a rotulagem, a família de detectores e o protocolo estatístico. Cada
 parâmetro do autoescalador e do modelo de cobrança segue o valor documentado
 pelo provedor de referência, com a fonte registrada no código; valores que se
-afastem dele é declarado como fator experimental.
+afastem dele são declarados como fator experimental.
 
 \subsection{Testbed e topologia}
 
@@ -26,7 +26,7 @@ controlador \ac{SDN} (\Fig{topologia}).
 O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos com
 \texttt{tc}, valor próximo da mediana global de banda larga fixa medida em
 2026~\cite{ookla2026}; sem esse limite, os clientes baixariam a centenas de
-Mbit/s pela ponte local e o \emph{buffer} do cliente PYDASH, que possui um \emph{player} de vídeos, nunca esvaziaria.
+Mbit/s pela ponte local e o \emph{buffer} do pyDash, um \emph{player} de vídeo, nunca esvaziaria.
 Já os atacantes não são limitados, pois ataques lentos quase não usam banda. A
 captura de pacotes é feita apenas na porta do balanceador, que é onde um
 detector real estaria, e convertida em fluxos pelo
