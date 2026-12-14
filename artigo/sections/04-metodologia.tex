@@ -4,14 +4,14 @@
 Esta seção descreve o testbed, o modelo de custo, o tráfego legítimo e de
 ataque, a rotulagem, a família de detectores e o protocolo estatístico. Cada
 parâmetro do autoescalador e do modelo de cobrança segue o valor documentado
-pelo provedor de referência, com a fonte registrada no código; um valor que se
-afasta dele é declarado como fator experimental.
+pelo provedor de referência, com a fonte registrada no código; valores que se
+afastem dele é declarado como fator experimental.
 
 \subsection{Testbed e topologia}
 
 O testbed estende o LST~2.0~\cite{kaihara2022lst}. Todos os nós são contêineres
 numa única sub-rede /24, ligados a um switch \ac{OVS} gerenciado por um
-controlador \ac{SDN} (\Fig{topologia}). Os papéis são:
+controlador \ac{SDN} (\Fig{topologia}).
 \begin{itemize}
   \item \textbf{balanceador de carga}, com \ac{VIP} único, que encaminha
   conexões TCP em \emph{round-robin} para as réplicas registradas, contabiliza
@@ -26,8 +26,8 @@ controlador \ac{SDN} (\Fig{topologia}). Os papéis são:
 O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos com
 \texttt{tc}, valor próximo da mediana global de banda larga fixa medida em
 2026~\cite{ookla2026}; sem esse limite, os clientes baixariam a centenas de
-Mbit/s pela ponte local e o \emph{buffer} do \emph{player} nunca esvaziaria.
-Os atacantes não são limitados, pois ataques lentos quase não usam banda. A
+Mbit/s pela ponte local e o \emph{buffer} do cliente PYDASH, que possui um \emph{player} de vídeos, nunca esvaziaria.
+Já os atacantes não são limitados, pois ataques lentos quase não usam banda. A
 captura de pacotes é feita apenas na porta do balanceador, que é onde um
 detector real estaria, e convertida em fluxos pelo
 CICFlowMeter~\cite{lashkari2017cicflowmeter}.
@@ -37,8 +37,8 @@ CICFlowMeter~\cite{lashkari2017cicflowmeter}.
 \resizebox{\columnwidth}{!}{\input{figs/topologia.tex}}
 \caption{Topologia lógica do testbed. Todos os nós estão na sub-rede
 192.168.100.0/24 e ligados ao mesmo switch; a captura é feita na porta do
-balanceador. Linhas cheias indicam tráfego; tracejadas, controle (o
-autoescalador roda no host e não está no caminho dos pacotes).}
+balanceador. Linhas sólidas indicam tráfego. Linhas tracejadas indicam controle (o
+autoescalador roda no host e não está na rota dos pacotes).}
 \label{fig:topologia}
 \end{figure}
 
@@ -65,10 +65,13 @@ término:
   as existentes por até 300~s (\emph{deregistration delay}); as conexões ainda
   abertas ao fim desse prazo são cortadas e contabilizadas~\cite{aws_nlb_dereg}.
 \end{enumerate}
-O grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
+Para este experimento, o grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
 da capacidade medida de uma réplica: uma varredura de concorrência identifica o
-ponto de saturação (maior concorrência que mantém 99\% de sucesso e
-p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse ponto.
+ponto de saturação (o maior ponto de concorrência que mantém 99\% de sucesso e
+p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse ponto. No cenário~A, por exemplo, cada réplica tem 150 \emph{workers}, mas a varredura
+mostra que ela satura com cerca de 100 conexões simultâneas. O autoescalador
+pede uma nova réplica quando a média passa de 75 conexões por réplica e remove
+uma quando a média cai abaixo de 25.
 
 \subsection{Cenários}
 
