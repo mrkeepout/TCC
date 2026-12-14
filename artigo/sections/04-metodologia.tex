@@ -196,12 +196,14 @@ conhecido do CICFlowMeter, são descartados.
 
 Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
 \begin{itemize}
-  \item \textbf{D1 --- anomalia por fluxo}: distância de
-  Mahalanobis~\cite{mahalanobis1936distance} de cada conexão à distribuição
-  legítima, em relação da duração, pacotes e bytes por sentido, bytes/s, pacotes/s e
-  tamanho médio de pacote (todos em $\log(1+x)$), com covariância com
-  encolhimento de Ledoit--Wolf~\cite{ledoit2004covariance}; a conexão é
-  pontuada quando termina;
+  \item \textbf{D1 --- anomalia por fluxo}: cada conexão é avaliada quando
+  termina. Ela é resumida por oito medidas: a duração, os pacotes e os bytes
+  em cada sentido, os bytes e os pacotes por segundo e o tamanho médio dos
+  pacotes, todas em escala logarítmica ($\log(1+x)$). O escore da conexão é a
+  distância de Mahalanobis~\cite{mahalanobis1936distance} desse resumo em
+  relação às conexões legítimas, com a covariância estimada pelo encolhimento
+  de Ledoit--Wolf~\cite{ledoit2004covariance}, que a mantém estável mesmo com
+  medidas muito correlacionadas;
   \item \textbf{D2 --- anomalia por janela}: o tráfego é dividido em janelas de
   $j$ segundos, que avançam de 5 em 5~s. Cada janela é resumida por cinco
   medidas: quantas conexões houve, quantas delas eram lentas (abaixo de
