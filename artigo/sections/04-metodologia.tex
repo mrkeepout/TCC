@@ -241,7 +241,13 @@ janelas legítimas.
 \textbf{Métricas de detecção.} Todos os detectores operam no mesmo ponto, com
 \ac{FPR} de 1\% por janela (D2 e D3) ou por conexão (D1). Reportamos a
 \ac{AUC}, a taxa de detecção nesse ponto, a fração de rodadas em que ao menos
-uma janela do pulso dispara e o tempo até o primeiro alarme.
+uma janela do pulso dispara e o tempo até o primeiro alarme. O
+\texttt{slowhttptest} também envia, a partir do IP do atacante, requisições
+completas e rápidas para verificar se o servidor ainda responde (cerca de 460
+por rodada). Elas não fazem parte do ataque lento e um atacante real as
+dispensaria, mas recebem o rótulo de ataque e facilitam a detecção por janela.
+Por isso reportamos a detecção também sem essas sondas, e é esse o número usado
+nas figuras.
 
 \textbf{Repetições.} Cada nível de ataque é executado com 3 \emph{seeds}, e
 cada rodada de ataque é comparada com a rodada legítima de mesma \emph{seed}.
