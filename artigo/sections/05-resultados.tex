@@ -14,12 +14,13 @@ termina, que é quando o CICFlowMeter a emite.
 \subsection{Capacidade da réplica e folga}
 \label{sec:res-capacidade}
 
-No cenário~A, a réplica usa o Apache padrão da imagem (\emph{mpm\_event} com
-150 \emph{workers}). A varredura de concorrência mediu o ponto de saturação em 100 conexões
-simultâneas, o que fixa os limiares em 75 e 25 conexões por réplica. A frota
-legítima de 5 clientes mantém cerca de 2 conexões ativas (máximo de 5), ou
-seja, 3\% do gatilho: o ataque dispõe de uma folga de cerca de 73 conexões
-antes de qualquer cobrança adicional.
+No cenário~A, a varredura de concorrência mostrou que uma réplica com o
+Apache padrão satura em 100 conexões simultâneas. Por isso, o autoescalador
+só pede uma nova réplica quando a média passa de 75 conexões. A frota
+legítima de 5 clientes, porém, mantém em média apenas 2 conexões abertas (no
+máximo 5), cerca de 3\% desse gatilho. Sobra, portanto, uma folga de cerca de
+73 conexões: até esse ponto, o atacante pode abrir conexões sem que o grupo
+escale, e o custo extra para a vítima é praticamente nulo.
 
 Essa folga só existe porque o grupo não retrai abaixo de uma réplica. Em regime,
 o \emph{target tracking} mantém a métrica ``no valor-alvo ou logo
