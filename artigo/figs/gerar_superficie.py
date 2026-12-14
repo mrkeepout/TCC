@@ -38,7 +38,7 @@ saida = f"""% Gerado por gerar_superficie.py; não editar à mão os dados.
 \\usepgfplotslibrary{{colormaps}}
 \\begin{{tikzpicture}}
 \\begin{{groupplot}}[group style={{group size=2 by 1, horizontal sep=1.6cm}},
-  width=0.5\\textwidth, height=5.6cm, view={{-35}}{{28}},
+  width=0.48\\textwidth, height=5.6cm, view={{-35}}{{28}},
   colormap/viridis, point meta min=0, point meta max=100,
   ymin=5, ymax=30, ytick={{{','.join(str(j) for j in JS)}}}, zmin=0, zmax=100,
   ztick={{0,25,50,75,100}},
