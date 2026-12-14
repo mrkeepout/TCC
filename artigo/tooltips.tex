@@ -1,0 +1,27 @@
+% Versão de revisão: ao passar o mouse sobre uma sigla já apresentada, o leitor de
+% PDF mostra a forma por extenso; clicar leva à Lista de siglas. Cada sigla vira
+% um botão PDF com dica (/TU) e ação de ir para a lista. Testado no pdf.js (leitor
+% do Overleaf e do Firefox); o leitor de PDF do Chrome/Edge ignora as dicas.
+\makeatletter
+\newcount\AC@tipcount
+\newsavebox\AC@tipbox
+\def\AC@getlong#1{\expandafter\expandafter\expandafter\@secondoftwo
+  \csname fn@#1\endcsname}
+\newcommand*\AC@tipbutton[2]{% #1 = chave da sigla, #2 = conteúdo
+  \begingroup\let\emph\@firstofone
+  \pdfstringdef\AC@tiptext{\AC@getlong{#1}}%
+  \endgroup
+  \global\advance\AC@tipcount\@ne
+  \sbox\AC@tipbox{#2}%
+  \leavevmode
+  \pdfannot width \wd\AC@tipbox height \ht\AC@tipbox depth \dp\AC@tipbox {%
+    /Subtype/Widget/FT/Btn/Ff 65536/F 4%
+    /T(sigla\the\AC@tipcount)/TU(\AC@tiptext)%
+    /MK<<>>/BS<</W 0>>%
+    /A<</S/GoTo/D(#1)>>}%
+  \usebox\AC@tipbox}
+\renewcommand*{\@acs}[1]{%
+  \@ifundefined{fn@#1}{\acsfont{\AC@acs{#1}}}%
+    {\AC@tipbutton{#1}{\acsfont{\AC@acs{#1}}}}%
+  \ifAC@starred\else\AC@logged{#1}\fi}
+\makeatother
