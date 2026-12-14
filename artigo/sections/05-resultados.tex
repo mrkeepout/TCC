@@ -149,14 +149,18 @@ acima da folga, e no cenário~C a fatura cai acima de 8 conexões.
 \subsection{Detectabilidade}
 \label{sec:res-deteccao}
 
-A \Tab{deteccao} mostra o desempenho do D2 no primeiro nível que gera custo em
-cada cenário. Por pulso, a detecção foi de 100\% em todas as rodadas, pois
-basta uma janela em alarme em 720~s. Por janela, o fator dominante é $j$: no
-cenário~A a \ac{AUC} vai de 0,90 ($j=5$~s) a 1,00 ($j\ge20$~s), e a taxa de
-detecção a 1\% de \ac{FPR}, de 34\% a 100\%, praticamente sem variar com o
-número de conexões. A assinatura do Slowloris é uma conexão de cerca de 21~s
-com quase nenhum byte; como a conexão só entra na janela quando termina, janelas
-curtas raramente contêm uma.
+A \Tab{deteccao} mostra como o D2 se saiu no primeiro nível de ataque que já
+gera custo em cada cenário. Considerando o pulso inteiro, o ataque foi detectado
+em todas as rodadas: o pulso dura 720~s, e basta uma janela em alarme nesse
+período. Considerando cada janela separadamente, o que mais pesa é o tamanho da
+janela $j$, e quase nada o número de conexões. No cenário~A, a \ac{AUC} sobe de
+0,90 com $j=5$~s para 1,00 com $j\ge20$~s, e a taxa de detecção a 1\% de
+\ac{FPR} sobe de 34\% para 100\%. Isso se explica pela forma como o detector
+enxerga as conexões. Uma conexão Slowloris dura cerca de 21~s, quase não
+transfere bytes e só é contada na janela em que termina. Assim, uma janela de
+5~s muitas vezes passa sem que nenhuma conexão do ataque termine dentro dela e
+parece tráfego normal, enquanto uma janela de 20~s ou mais quase sempre pega
+alguma.
 
 \begin{table}[t]
 \centering
