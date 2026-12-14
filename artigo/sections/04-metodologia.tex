@@ -116,15 +116,23 @@ C ={}& \sum_k p_{vm}\,R_{fat}(t_k)\,\Delta t \\
 \end{split}
 \label{eq:custo}
 \end{equation}
-em que $R_{fat}$ conta toda réplica viva (em inicialização, ativa ou em
-drenagem), $C_{at}$ e $R_{nov}$ são as conexões ativas e novas por segundo no
-balanceador, $G_h$ é o volume processado por hora e $B_{sai}$ os bytes enviados
-aos clientes (a entrada não é cobrada). Uma réplica que vive menos que o
-\emph{quantum} mínimo de 60~s é cobrada pelo \emph{quantum} inteiro, o que
-distingue economicamente um Yo-Yo de um ataque sustentado. O perfil de
-referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h, NLB a
+em que $\Delta t = 5$~s é o intervalo de amostragem. A equação não é um
+modelo próprio: ela aplica ao consumo medido as regras de cobrança publicadas
+pelo provedor, e cada parcela corresponde a uma linha da fatura. A primeira é o
+custo das máquinas: $R_{fat}$ conta toda réplica viva (em inicialização, ativa
+ou em drenagem), cobrada por segundo, do lançamento ao término, com mínimo de
+60~s~\cite{aws_ec2_persecond}. Uma réplica que vive menos que esse mínimo é
+cobrada pelos 60~s inteiros, o que distingue economicamente um Yo-Yo de um
+ataque sustentado. A segunda é o custo do balanceador, cobrado em unidades de
+capacidade: a cada intervalo, medem-se as conexões ativas ($C_{at}$), as
+conexões novas por segundo ($R_{nov}$) e o volume processado por hora ($G_h$);
+cada uma é dividida pela capacidade de uma unidade ($d$), e cobra-se apenas a
+maior~\cite{aws_elb_pricing}. A terceira é o tráfego de saída $B_{sai}$, os
+bytes enviados aos clientes; a entrada não é cobrada~\cite{aws_ec2_pricing}. O perfil de
+referência é o da AWS (us-east-1): EC2 t3.medium a US\$~0,0416/h~\cite{aws_ec2_pricing}, NLB a
 US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
-novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída.
+novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída (primeira faixa de
+transferência para a internet)~\cite{aws_ec2_pricing}.
 Para a análise de sensibilidade, o mesmo consumo é reprecificado com o
 perfil AWS com ALB (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
 ativas, 25 conexões novas/s ou 1~GB/h) e com o do GCP (e2-medium a
