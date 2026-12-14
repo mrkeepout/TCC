@@ -2,10 +2,10 @@
 \label{sec:introducao}
 
 A elasticidade é uma das propriedades centrais da computação em nuvem: o
-serviço acompanha a demanda provisionando e liberando instâncias, e o cliente
+serviço acompanha a demanda, provisionando e liberando instâncias, e o cliente
 paga apenas pelo que usa. Essa mesma propriedade abre uma superfície de ataque.
 Em vez de indisponibilizar o serviço, o atacante pode induzir o autoescalador a
-provisionar capacidade desnecessária e transferir o dano para a fatura da
+provisionar uma capacidade desnecessária e transferir o dano para a fatura da
 vítima. Esse fenômeno é chamado de \emph{Economic Denial of Sustainability}
 (\acs{EDoS})~\cite{chowdhury2017edos,saeed2025edos}.
 
@@ -15,18 +15,18 @@ pelas transições e ainda sofre degradação enquanto a nova capacidade não es
 pronta. Trabalhos posteriores estenderam a análise ao
 Kubernetes~\cite{bendavid2021kubernetes} e propuseram modelos teóricos e
 contramedidas~\cite{chamberlain2025kubernetes}. Em paralelo, ataques de baixa
-taxa no nível de aplicação, como Slowloris e Slow POST~\cite{slowhttptest},
+vazão no nível de aplicação, como Slowloris e Slow POST~\cite{slowhttptest},
 ocupam a concorrência de servidores \ac{HTTP} com tráfego mínimo e assinatura de
 fluxo oposta à de um ataque volumétrico. Quando o autoescalador decide pelo
 número de conexões ativas, sinal comum em balanceadores de carga de camada 4,
 esses ataques deixam de causar apenas indisponibilidade e passam a causar \ac{EDoS}.
 
 A pergunta que orienta este trabalho é se um atacante consegue ser, ao mesmo
-tempo, \emph{barato} (poucas origens e pouco tráfego), \emph{furtivo} (não
+tempo, \emph{barato} (poucas origens e pouco tráfego), \emph{furtivo} (não ser
 detectado por detectores treinados no tráfego legítimo) e \emph{danoso}
-(sobrecusto relevante para a vítima e degradação para o usuário). A hipótese é
+(sobrecusto relevante para a vítima e/ou degradação para o usuário). A hipótese é
 que não, ao menos para ataques lentos contra um autoescalador guiado por
-conexões: para gerar custo, o atacante precisa vencer a \emph{folga} entre a
+conexões: para gerar custo, o atacante precisa vencer a \emph{folga}, entre a
 carga legítima e o gatilho de expansão, e o número de conexões necessário para
 isso já torna o ataque visível a detectores simples treinados só com tráfego
 legítimo, desde que observem janelas longas ou cada conexão. Quando a folga é pequena, o ataque fica barato, mas logo passa a
@@ -39,16 +39,13 @@ As contribuições deste trabalho são:
   comportamento documentado de um provedor de nuvem
   (\Sec{metodologia});
   \item um protocolo de medição que isola o custo atribuível ao ataque
-  (sobrecusto pareado com a rodada legítima de mesma semente) e calibra os
+  (sobrecusto pareado com a rodada legítima de mesma \textit{seed}) e calibra os
   detectores sem reutilizar dados de treino (\Sec{metodologia});
-  \item uma caracterização empírica, com repetições por semente,
+  \item uma caracterização empírica, com repetições por \textit{seed},
   da fronteira entre custo do atacante, detectabilidade e dano, e do papel
   da folga do autoescalador nessa fronteira (\Sec{resultados}).
 \end{itemize}
 
-Não são contribuições deste trabalho a proposição do ataque Yo-Yo, a de um
-detector superior ao estado da arte nem a validação dos custos em nuvem
-comercial, tratada como ameaça à validade (\Sec{ameacas}).
 
 O restante do artigo está organizado da seguinte forma. A
 \Sec{relacionados} discute os trabalhos relacionados; a
@@ -56,4 +53,4 @@ O restante do artigo está organizado da seguinte forma. A
 \Sec{metodologia} descreve o testbed e o protocolo experimental; a
 \Sec{resultados} apresenta os resultados; a
 \Sec{ameacas} discute as ameaças à validade; e a
-\Sec{conclusao} conclui.
+\Sec{conclusao} conclui com a nossa perspectiva em relação aos resultados e trabalhos futuros.

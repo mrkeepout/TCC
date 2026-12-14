@@ -156,7 +156,7 @@ ficam entre 1 e 40~s, com medianas de 6~s na navegação, 20~s no e-mail e
 25~s na impressão. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
 mídia \ac{DASH} servida pelas próprias réplicas, com \emph{buffer} máximo de 20~s,
 na faixa dos \emph{players} reais, repetição do vídeo até o fim da rodada e
-novas tentativas por segmento. Cada cliente combina a semente da rodada com seu
+novas tentativas por segmento. Cada cliente combina a \emph{seed} da rodada com seu
 identificador, o que torna a frota determinística sem que os clientes sejam
 idênticos. No cenário~A, a frota tem 5 clientes (2 mistos, 1 de navegação, 1
 de e-mail e 1 pyDash); no cenário~C, 20 clientes (9 mistos, 5 de navegação, 5
@@ -227,16 +227,16 @@ sobre as janelas legítimas. Todos os detectores são comparados nesse ponto de
 operação; a \ac{FPR} é por janela no D2 e no D4 e por conexão no D1.
 Reportamos a \ac{AUC}, a taxa de detecção com 1\% de \ac{FPR}, a fração de
 rodadas em que ao menos uma janela do pulso dispara e a latência até o primeiro
-alarme. Cada nível da grade é executado com 3 sementes, cada uma com a rodada
-legítima de mesma semente como referência. Reportamos a mediana e a amplitude
-(mínimo e máximo) entre as sementes, pois 3 repetições não sustentam um
+alarme. Cada nível da grade é executado com 3 \emph{seeds}, cada uma com a rodada
+legítima de mesma \emph{seed} como referência. Reportamos a mediana e a amplitude
+(mínimo e máximo) entre as \emph{seeds}, pois 3 repetições não sustentam um
 intervalo de confiança por \emph{bootstrap}. Cada rodada grava um manifesto com o
-\emph{hash} do commit, a semente e a configuração efetiva; rodadas com
+\emph{hash} do commit, a \emph{seed} e a configuração efetiva; rodadas com
 alterações locais não versionadas ou captura incompleta são refeitas. As
 rodadas legítimas do cenário~A foram executadas num commit anterior ao das
 rodadas de ataque; entre os dois, o código da emulação mudou apenas no limite
 opcional de \emph{workers}, desligado nesse cenário, e uma rodada refeita
-(40 conexões, semente 2) não registrou o commit. As
+(40 conexões, \emph{seed} 2) não registrou o commit. As
 métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
 
 \subsection{Métricas econômicas e de dano}
@@ -244,7 +244,7 @@ métricas descartam os primeiros 15~s e os últimos 60~s de cada rodada.
 \begin{itemize}
   \item \textbf{\Ac{NCO}}:
   $NCO = (C_{ataque} - C_{leg})/C_{leg}$, em que $C_{leg}$ é o custo de uma
-  rodada sem atacante com a mesma semente, o que isola o custo atribuível ao
+  rodada sem atacante com a mesma \emph{seed}, o que isola o custo atribuível ao
   ataque do escalonamento causado pela carga legítima.
   \item \textbf{\Ac{EAF}}: o sobrecusto pareado da vítima dividido pelas
   conexões-hora que o atacante mantém (conexões simultâneas $\times$ duração
