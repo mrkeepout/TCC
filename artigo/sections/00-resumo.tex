@@ -3,24 +3,23 @@ Ataques de \emph{Economic Denial of Sustainability} (EDoS) exploram o
 autoescalonamento da nuvem para transferir o dano à conta da vítima. Ataques
 \emph{low-rate}, como o Slowloris, são candidatos naturais a esse papel:
 seguram conexões com volume mínimo de tráfego e, contra um autoescalador guiado
-por conexões ativas, forçam o provisionamento de réplicas faturadas. Este
-trabalho estende o testbed emulado LST~2.0 com um balanceador de carga e um
-autoescalador que reproduzem a semântica documentada do Amazon EC2 Auto Scaling
+por conexões ativas, forçam o provisionamento de novas réplicas para aguentar essa nova carga artificial. Este
+trabalho estende o testbed emulado LST~2.0, permitindo a elasticidade do ambiente através do balanceamento de carga e autoescalonamento de máquinas, que reproduzem a semântica documentada do Amazon EC2 Auto Scaling
 e do Network Load Balancer, um modelo de cobrança parametrizado por preços
 públicos e clientes legítimos com navegação, e-mail e \emph{streaming} DASH.
-Sobre esse ambiente, medimos a relação entre o custo do atacante, sua
+Nesse ambiente, medimos a relação entre o custo do atacante, sua
 detectabilidade por uma família de detectores treinados apenas em tráfego
 benigno e o dano imposto ao provedor e ao usuário legítimo. Com a configuração
-padrão do Apache, 100 conexões Slowloris a partir de 2 origens bastam para
-expandir o grupo e elevar a fatura em 14\%, e 400 conexões, em 23\%, sem
-degradar o usuário até 200 conexões. Todo nível que gera custo, porém, é
-detectado em pelo menos 95\% das janelas de 20~s ou mais por um detector de
-anomalia por janela, e mais de 94\% das conexões do ataque são reconhecidas
-individualmente. Quando a folga entre a carga legítima e o gatilho de expansão
+padrão do Apache, 100 conexões Slowloris com apenas dois atacantes já são suficientes para
+expandir o \textit{cluster} e elevar a fatura em 14\%, e 400 conexões, em 23\%, e, sem
+degradar o usuário, até 200 conexões. A furtividade, porém, depende do
+detector. Com janelas de 5 a 10~s, o ataque lucrativo escapa de 45\% a 66\% das
+janelas de um detector de anomalia por janela, e com poucas conexões por
+origem escapa do detector por origem; com janelas de 20~s ou mais, ou olhando
+cada conexão, ele é detectado em mais de 94\% dos casos, cerca de 2,5~min antes
+da primeira cobrança. Quando a folga entre a carga legítima e o gatilho de expansão
 é pequena, 8 conexões já geram custo, mas acima disso o ataque derruba o
-serviço e reduz a fatura: o EDoS vira um \emph{Denial of Service} (DoS) convencional. Para o
-Slowloris, a região em que o ataque é ao mesmo tempo lucrativo e furtivo é
-vazia.
+serviço e reduz a fatura: o EDoS vira um \emph{Denial of Service} (DoS) convencional.
 \end{abstract}
 
 \begin{IEEEkeywords}

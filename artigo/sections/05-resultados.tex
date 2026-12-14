@@ -232,8 +232,9 @@ conexões. No cenário~C, o único nível que evade o D2 (2 conexões, 4\% a
 21\% de detecção sem sondas) não gera custo e ainda é visto pelo D1; o único lucrativo (8 conexões) é
 detectado em 89\% das janelas de 10~s e em 100\% das de 30~s; e acima disso o
 ataque deixa de ser \ac{EDoS}. Nos dois regimes, portanto, a região furtiva e
-lucrativa é vazia para o Slowloris com $j\ge20$~s, e a família como um todo
-não é evadida em nenhum nível, pois o D1 reconhece cada conexão. A faixa em que o ataque gera custo fica entre a folga
+lucrativa existe, mas depende da janela e do detector: ela aparece para o D2
+com $j\le10$~s e para o D4 com poucas conexões por origem, e se fecha para o
+D2 com $j\ge20$~s e para o D1, que reconhece cada conexão. A faixa em que o ataque gera custo fica entre a folga
 e o ponto em que o ataque passa a degradar o serviço, e esse intervalo, estreito
 quando a folga é pequena, já é visível para o D2.
 Um atacante que imite o tráfego legítimo e use mais origens é onde se espera

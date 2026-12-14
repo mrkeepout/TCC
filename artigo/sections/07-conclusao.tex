@@ -13,11 +13,16 @@ elevam a fatura em 14\% e 400, em 23\%, sem que o usuário legítimo perceba at�
 legítima e o gatilho de expansão, não o intervalo entre envios, que o
 \texttt{mod\_reqtimeout} torna irrelevante. Com folga grande, o atacante
 precisa de muitas conexões; com folga pequena, 8 bastam, mas acima disso o
-ataque derruba o serviço e reduz a fatura. Em nenhum dos dois regimes o ataque
-lucrativo passa despercebido: com janelas de 20~s ou mais, o detector por
-janela o identifica em pelo menos 95\% das janelas, o detector por conexão
-reconhece mais de 94\% das conexões em qualquer nível, e o alarme chega 2,5~min
-antes da primeira cobrança.
+ataque derruba o serviço e reduz a fatura. A furtividade do ataque lucrativo
+depende do detector. Com janelas de 5 a 10~s, ele escapa de 45\% a 66\% das
+janelas do detector por janela, e com poucas conexões por origem escapa do
+detector por origem, que no cenário~C perde de 25\% a 37\% das janelas já no
+único nível lucrativo. Com janelas de 20~s ou mais, o detector por janela o
+identifica em pelo menos 95\% das janelas, o detector por conexão reconhece
+mais de 94\% das conexões em qualquer nível, e o alarme chega cerca de 2,5~min
+antes da primeira cobrança. Detectar, contudo, não é mitigar: com 1\% de
+alarme falso por janela, 8\% a 13\% dos minutos legítimos têm ao menos um
+alarme, e o custo só é evitado se o operador agir dentro desse intervalo.
 
 Como trabalhos futuros, destacam-se: o atacante que imita o tráfego legítimo
 e distribui o ataque entre mais origens, onde se espera que a região furtiva
