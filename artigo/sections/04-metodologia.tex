@@ -223,8 +223,7 @@ calibrados por validação cruzada deixando uma rodada de fora
 usados no ajuste: para cada rodada
 legítima, o modelo é ajustado com as outras duas e pontua as janelas (ou
 conexões, no D1) da rodada que ficou de fora. O limiar é o quantil
-$1-\alpha$, com $\alpha = 1\%$, desses escores reunidos, de modo que nenhum
-escore usado para fixar o limiar vem de dados que o modelo viu no ajuste. As
+$1-\alpha$, com $\alpha = 1\%$, desses escores reunidos. As
 rodadas de ataque são pontuadas pelo modelo ajustado com as 3 rodadas
 legítimas. O D3 não tem parâmetros ajustados, e seu limiar é o mesmo quantil
 sobre as janelas legítimas. Todos os detectores são comparados nesse ponto de
