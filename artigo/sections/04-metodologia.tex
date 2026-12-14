@@ -211,11 +211,12 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
   conexões (em escala logarítmica) e quantas origens distintas apareceram. O
   escore da janela é a distância de Mahalanobis desse resumo em relação às
   janelas legítimas;
-  \item \textbf{D3 --- atribuição de origem}: para cada janela, o maior número
-  de conexões abertas ao mesmo tempo por uma única origem, amostrado a cada
-  1~s. É a grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
-  \texttt{mod\_qos}~\cite{mod_qos} limitam, e é causal, pois o servidor vê a
-  conexão aberta desde o início.
+  \item \textbf{D3 --- atribuição de origem}: a cada segundo, conta-se quantas
+  conexões cada origem mantém abertas ao mesmo tempo. O escore de uma janela é
+  o maior desses valores dentro dela, ou seja, o da origem mais concentrada. É
+  a mesma grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
+  \texttt{mod\_qos}~\cite{mod_qos} limitam. Diferente do D1, o D3 não precisa
+  esperar a conexão terminar, pois o servidor a vê desde que ela é aberta.
 \end{itemize}
 Um ataque evade a família apenas quando evade todos os detectores. Um
 detector supervisionado está fora do escopo (\Sec{ameacas}).
