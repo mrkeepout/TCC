@@ -15,11 +15,11 @@
 
 \subsection{Validade de construção}
 
-\textbf{Premissa do detector por atribuição (D4).} O D4 supõe que as origens observadas na borda correspondem a fontes reais, o que requer filtragem \emph{anti-spoofing} na borda, e que o atacante dispõe de um número limitado de origens. Com origens falsificadas ou uma \emph{botnet} grande, o D4 pode ser evadido. A tese do trabalho é que esse é exatamente o custo que o atacante precisa pagar: distribuir o ataque o afasta do regime de EDoS barato. Nos experimentos o ataque parte de 2 origens; variar o número de origens, para tornar esse custo explícito em vez de presumi-lo, fica como trabalho futuro.
+\textbf{Premissa do detector por atribuição (D3).} O D3 supõe que as origens observadas na borda correspondem a fontes reais, o que requer filtragem \emph{anti-spoofing} na borda, e que o atacante dispõe de um número limitado de origens. Com origens falsificadas ou uma \emph{botnet} grande, o D3 pode ser evadido. A tese do trabalho é que esse é exatamente o custo que o atacante precisa pagar: distribuir o ataque o afasta do regime de EDoS barato. Nos experimentos o ataque parte de 2 origens; variar o número de origens, para tornar esse custo explícito em vez de presumi-lo, fica como trabalho futuro.
 
 \textbf{Escopo das variantes de ataque.} O estudo cobre apenas o Slowloris, no modo Yo-Yo com um pulso por rodada. O Slow POST, que segura a conexão no corpo da requisição em vez do cabeçalho, não foi avaliado. O Slow Read fica fora: sua lentidão está na leitura da resposta, e detectá-lo exige atributos bidirecionais que o pipeline atual não modela.
 
-\textbf{Detector supervisionado fora do escopo.} A família de detectores não inclui um classificador supervisionado (D3). A evidência externa indica que esse tipo de detector perde desempenho de forma acentuada quando os parâmetros do ataque de baixo volume se afastam dos vistos no treino~\cite{santos2026degradacao}, que é precisamente o que o atacante mimético faz. Ainda assim, a afirmação de que o mimetismo derruba os detectores por fluxo e por janela não se estende a detectores supervisionados sem avaliação própria.
+\textbf{Detector supervisionado fora do escopo.} A família de detectores não inclui um classificador supervisionado. A evidência externa indica que esse tipo de detector perde desempenho de forma acentuada quando os parâmetros do ataque de baixo volume se afastam dos vistos no treino~\cite{santos2026degradacao}, que é precisamente o que o atacante mimético faz. Ainda assim, a afirmação de que o mimetismo derruba os detectores por fluxo e por janela não se estende a detectores supervisionados sem avaliação própria.
 
 
 \textbf{Calibração com poucas rodadas legítimas.} Os limiares saem de 3 rodadas legítimas por cenário, e o quantil de 1\% se apoia em poucas janelas. Como uma rodada tem dezenas de janelas por minuto, 1\% de \ac{FPR} por janela equivale a 8--13\% de trechos de 60~s com ao menos um alarme falso.
@@ -28,7 +28,7 @@
 
 \subsection{Validade interna}
 
-\textbf{Rotulagem por faixa de IP.} O rótulo vem da faixa de endereço do emissor, conhecida por construção no testbed. Isso elimina erro de rotulagem humana, mas faz da faixa de IP um oráculo. No código, o rótulo é lido apenas na avaliação: os detectores recebem atributos de conexão e de janela, e o D4 agrupa conexões por origem sem consultar a faixa. A rotulagem tem testes automatizados.
+\textbf{Rotulagem por faixa de IP.} O rótulo vem da faixa de endereço do emissor, conhecida por construção no testbed. Isso elimina erro de rotulagem humana, mas faz da faixa de IP um oráculo. No código, o rótulo é lido apenas na avaliação: os detectores recebem atributos de conexão e de janela, e o D3 agrupa conexões por origem sem consultar a faixa. A rotulagem tem testes automatizados.
 
 \textbf{Artefatos de captura.} A rotação do pcap corta conexões longas, e o CICFlowMeter pode inverter a direção de fluxos sem SYN ou produzir durações negativas. A rotulagem pelas duas extremidades e o descarte de durações negativas mitigam esses efeitos; rodadas com cobertura de captura inferior a 95\% são refeitas.
 

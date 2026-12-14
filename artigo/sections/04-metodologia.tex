@@ -206,7 +206,7 @@ Todos os detectores são treinados e calibrados apenas com tráfego legítimo:
   conexões lentas (abaixo de 1.000~B/s), a mediana do log da duração e o
   número de origens distintas, pontuado pela distância de Mahalanobis; as
   janelas avançam em passos de 5~s;
-  \item \textbf{D4 --- atribuição de origem}: para cada janela, o maior número
+  \item \textbf{D3 --- atribuição de origem}: para cada janela, o maior número
   de conexões abertas ao mesmo tempo por uma única origem, amostrado a cada
   1~s. É a grandeza que mitigações como o \texttt{QS\_SrvMaxConnPerIP} do
   \texttt{mod\_qos}~\cite{mod_qos} limitam, e é causal, pois o servidor vê a
@@ -224,9 +224,9 @@ conexões, no D1) da rodada que ficou de fora. O limiar é o quantil
 $1-\alpha$, com $\alpha = 1\%$, desses escores reunidos, de modo que nenhum
 escore usado para fixar o limiar vem de dados que o modelo viu no ajuste. As
 rodadas de ataque são pontuadas pelo modelo ajustado com as 3 rodadas
-legítimas. O D4 não tem parâmetros ajustados, e seu limiar é o mesmo quantil
+legítimas. O D3 não tem parâmetros ajustados, e seu limiar é o mesmo quantil
 sobre as janelas legítimas. Todos os detectores são comparados nesse ponto de
-operação; a \ac{FPR} é por janela no D2 e no D4 e por conexão no D1.
+operação; a \ac{FPR} é por janela no D2 e no D3 e por conexão no D1.
 Reportamos a \ac{AUC}, a taxa de detecção com 1\% de \ac{FPR}, a fração de
 rodadas em que ao menos uma janela do pulso dispara e a latência até o primeiro
 alarme. Cada nível da grade é executado com 3 \emph{seeds}, cada uma com a rodada
