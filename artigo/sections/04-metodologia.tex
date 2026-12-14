@@ -259,10 +259,15 @@ primeiros 15~s e os últimos 60~s de cada rodada.
   $NCO = (C_{ataque} - C_{leg})/C_{leg}$, em que $C_{leg}$ é o custo de uma
   rodada sem atacante com a mesma \emph{seed}, o que isola o custo atribuível ao
   ataque do escalonamento causado pela carga legítima.
-  \item \textbf{\Ac{EAF}}: o sobrecusto pareado da vítima dividido pelas
-  conexões-hora que o atacante mantém (conexões simultâneas $\times$ duração
-  do pulso), em US\$ por mil conexões-hora. É a eficiência econômica do
-  ataque, inspirada na potência dos ataques RoQ~\cite{guirguis2004roq}.
+  \item \textbf{\Ac{EAF}}: mede quanto o ataque rende para o atacante. O
+  numerador é o sobrecusto da vítima, isto é, o custo da rodada com ataque
+  menos o da rodada legítima de mesma \emph{seed}. O denominador é o esforço do
+  atacante em conexões-hora: o número de conexões que ele mantém abertas
+  multiplicado pela duração do pulso. O resultado é dado em US\$ por mil
+  conexões-hora; quanto maior, menos esforço o atacante gasta para causar cada
+  dólar de prejuízo. A ideia vem da potência dos ataques
+  RoQ~\cite{guirguis2004roq}, a razão entre o dano causado e o custo do
+  atacante.
   \item \textbf{Dano ao usuário}: taxa de sucesso (2xx/3xx) e p95 da latência
   dos clientes HTTP legítimos durante o pulso; as falhas entram no p95 com o
   tempo até o tempo-limite de 5~s do cliente.
