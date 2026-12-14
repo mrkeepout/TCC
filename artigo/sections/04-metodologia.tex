@@ -116,7 +116,7 @@ calculadoras públicas.}
 
 O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP seguem um
 gerador analítico no estilo do SURGE~\cite{barford1998surge}, com sessões sobre
-conexões \emph{keep-alive}, tempos de pensamento de cauda pesada, tamanhos de
+conexões \emph{keep-alive}, \emph{think times} de cauda pesada, tamanhos de
 objeto com distribuição de Zipf e uma fração de requisições POST. Os perfis
 (navegação, e-mail e misto) reproduzem a cadência dos comportamentos
 do LST~2.0. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
@@ -130,7 +130,7 @@ de e-mail e 1 pyDash).
 
 \subsection{Ataque}
 
-O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o IP virtual,
+O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o \ac{VIP},
 na variante Slowloris, com abertura de 50 conexões/s e envio de
 dados a cada 3~s. Há 2 atacantes, cada um com o mesmo número de conexões
 simultâneas; a intensidade reportada é o total das duas origens, varrida numa

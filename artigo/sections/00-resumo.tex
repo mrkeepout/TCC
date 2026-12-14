@@ -1,7 +1,7 @@
 \begin{abstract}
-Ataques de negação de sustentabilidade econômica (EDoS) exploram o
+Ataques de \emph{Economic Denial of Sustainability} (EDoS) exploram o
 autoescalonamento da nuvem para transferir o dano à conta da vítima. Ataques
-de baixa taxa, como o Slowloris, são candidatos naturais a esse papel:
+\emph{low-rate}, como o Slowloris, são candidatos naturais a esse papel:
 seguram conexões com volume mínimo de tráfego e, contra um autoescalador guiado
 por conexões ativas, forçam o provisionamento de réplicas faturadas. Este
 trabalho estende o testbed emulado LST~2.0 com um balanceador de carga e um
@@ -18,11 +18,11 @@ detectado em pelo menos 95\% das janelas de 20~s ou mais por um detector de
 anomalia por janela, e mais de 94\% das conexões do ataque são reconhecidas
 individualmente. Quando a folga entre a carga legítima e o gatilho de expansão
 é pequena, 8 conexões já geram custo, mas acima disso o ataque derruba o
-serviço e reduz a fatura: o EDoS vira negação de serviço convencional. Para o
+serviço e reduz a fatura: o EDoS vira um \emph{Denial of Service} (DoS) convencional. Para o
 Slowloris, a região em que o ataque é ao mesmo tempo lucrativo e furtivo é
 vazia.
 \end{abstract}
 
 \begin{IEEEkeywords}
-EDoS, ataques de baixa taxa, autoescalonamento, detecção de anomalias, testbed SDN
+EDoS, ataques \emph{low-rate}, autoescalonamento, detecção de anomalias, testbed SDN
 \end{IEEEkeywords}

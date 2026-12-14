@@ -15,7 +15,7 @@
 
 \subsection{Validade de construção}
 
-\textbf{Premissa do detector por atribuição (D4).} O D4 supõe que as origens observadas na borda correspondem a fontes reais, o que requer filtragem anti-falsificação de endereço na borda, e que o atacante dispõe de um número limitado de origens. Com origens falsificadas ou uma \emph{botnet} grande, o D4 pode ser evadido. A tese do trabalho é que esse é exatamente o custo que o atacante precisa pagar: distribuir o ataque o afasta do regime de EDoS barato. Nos experimentos o ataque parte de 2 origens; variar o número de origens, para tornar esse custo explícito em vez de presumi-lo, fica como trabalho futuro.
+\textbf{Premissa do detector por atribuição (D4).} O D4 supõe que as origens observadas na borda correspondem a fontes reais, o que requer filtragem \emph{anti-spoofing} na borda, e que o atacante dispõe de um número limitado de origens. Com origens falsificadas ou uma \emph{botnet} grande, o D4 pode ser evadido. A tese do trabalho é que esse é exatamente o custo que o atacante precisa pagar: distribuir o ataque o afasta do regime de EDoS barato. Nos experimentos o ataque parte de 2 origens; variar o número de origens, para tornar esse custo explícito em vez de presumi-lo, fica como trabalho futuro.
 
 \textbf{Escopo das variantes de ataque.} O estudo cobre apenas o Slowloris, no modo Yo-Yo com um pulso por rodada. O Slow POST, que segura a conexão no corpo da requisição em vez do cabeçalho, não foi avaliado. O Slow Read fica fora: sua lentidão está na leitura da resposta, e detectá-lo exige atributos bidirecionais que o pipeline atual não modela.
 

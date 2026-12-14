@@ -2,18 +2,18 @@
 \label{sec:ameaca}
 
 \textbf{Vítima.} Um serviço web atrás de um balanceador de carga de camada 4
-com IP virtual único, cujo grupo de réplicas é gerenciado por um autoescalador
+com \ac{VIP} único, cujo grupo de réplicas é gerenciado por um autoescalador
 que usa como sinal o número de conexões ativas por réplica. Cada réplica é
 faturada do lançamento até o término, inclusive durante a inicialização e a
 drenagem. O servidor usa a mitigação padrão contra ataques lentos
 (\texttt{mod\_reqtimeout} no Apache~\cite{apache_modreqtimeout}).
 
 \textbf{Atacante.} Controla um número limitado de origens externas, com
-endereços reais (há filtragem anti-falsificação na borda), e conhece a política
+endereços reais (há filtragem \emph{anti-spoofing} na borda), e conhece a política
 de escalonamento apenas pelo que é público na documentação do provedor. O
 objetivo é aumentar a fatura da vítima e, secundariamente, degradar o serviço,
 minimizando o próprio custo, medido em origens, conexões mantidas e bytes
-enviados. O atacante usa o Slowloris, ataque de baixa taxa que segura conexões
+enviados. O atacante usa o Slowloris, ataque \emph{low-rate} que segura conexões
 enviando o cabeçalho \ac{HTTP} aos poucos, em pulsos no modo Yo-Yo.
 
 \textbf{Defensor.} Observa o tráfego na porta do balanceador e dispõe apenas de
