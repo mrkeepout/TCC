@@ -13,6 +13,12 @@
 \usepackage{config}
 \hypersetup{hidelinks}
 
+% Versão de revisão: siglas clicáveis (azul) que levam à Lista de siglas no fim.
+% Para a versão final, troque \revisaotrue por \revisaofalse.
+\newif\ifrevisao
+\revisaotrue
+\ifrevisao\hypersetup{colorlinks,linkcolor=blue!60!black,citecolor=black,urlcolor=black}\fi
+
 % Referências cruzadas em português (o config.sty as define em inglês).
 \renewcommand{\Sec}[1]{Seção~\ref{sec:#1}}
 \renewcommand{\Tab}[1]{Tabela~\ref{tab:#1}}
@@ -29,13 +35,13 @@
 
 \begin{document}
 
-\title{Medindo o custo e a detecção de ataques EDoS Low-And-Slow em nuvens autoescaláveis no LST 2.0 }
+\title{Avaliando o sobrecusto e a detectabilidade de ataques EDoS low-and-slow em autoescalamento com o LST 2.0}
 
 \author{Gabriel~Nascimento,
         Matheus~Alves
        % <-this % stops a space
-\thanks{G.~Nascimento, M.~Alves  estão no Departamento de Ciência da Computação (CIC), Universidade de Bras\'ilia (UnB), Bras\'ilia, DF, 70910-900, Brasil (e-mail: 190107111@aluno.unb.br; matheusguaalves@gmail.com). Trabalho de conclusão de curso orientado pelo Prof.~Marcos F.~Caetano (CIC/UnB, mfcaetano@unb.br).}% <-this % stops a space
-}
+\thanks{G.~Nascimento, M.~Alves  estão no Departamento de Ciência da Computação (CIC), Universidade de Bras\'ilia (UnB), Bras\'ilia, DF, 70910-900, Brasil (e-mail: nascimento.franca@aluno.unb.br; matheus.guaraci@aluno.unb.br). Trabalho de conclusão de curso orientado pelo Prof.~Marcos F.~Caetano (CIC/UnB, mfcaetano@unb.br).}% <-this % stops a space
+}% mudei nossos e-mails para que meu gmail pessoal não fosse publicado e para aparecer nossos nomes ao invés da matrícula.
 
 \markboth{TCC}%
 {Nascimento e Alves: Custo e detecção de ataques EDoS \emph{low-and-slow}}
@@ -55,6 +61,8 @@
 \input{sections/05-resultados}
 \input{sections/06-ameacas-validade}
 \input{sections/07-conclusao}
+
+\ifrevisao\input{siglas}\fi
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
