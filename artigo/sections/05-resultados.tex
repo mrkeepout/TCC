@@ -15,7 +15,7 @@ termina, que é quando o CICFlowMeter a emite.
 \label{sec:res-capacidade}
 
 No cenário~A, a réplica usa o Apache padrão da imagem (\emph{mpm\_event} com
-150 \emph{workers}). A varredura de concorrência mediu o joelho em 100 conexões
+150 \emph{workers}). A varredura de concorrência mediu o ponto de saturação em 100 conexões
 simultâneas, o que fixa os limiares em 75 e 25 conexões por réplica. A frota
 legítima de 5 clientes mantém cerca de 2 conexões ativas (máximo de 5), ou
 seja, 3\% do gatilho: o ataque dispõe de uma folga de cerca de 73 conexões
@@ -28,7 +28,7 @@ na proporção entre a métrica atual e a desejada~\cite{k8s_hpa}; um operador
 real teria uma réplica menor ou mais carga. O cenário~C reproduz esse regime em
 escala: limitamos o Apache a 7 \emph{workers} por réplica (o
 \texttt{MaxRequestWorkers} é dimensionado pela memória da
-instância~\cite{apache_perftuning}) e usamos 20 clientes. O joelho medido caiu
+instância~\cite{apache_perftuning}) e usamos 20 clientes. O ponto de saturação medido caiu
 para 18 conexões (limiares de 14 e 4), e a carga legítima média de 8,4
 conexões (máximo de 9,4) ocupa 60 a 67\% do gatilho. O que se preserva entre
 os cenários são as razões carga/gatilho e ataque/capacidade, não os valores
@@ -233,7 +233,7 @@ conexões. No cenário~C, o único nível que evade o D2 (2 conexões, 4\% a
 detectado em 89\% das janelas de 10~s e em 100\% das de 30~s; e acima disso o
 ataque deixa de ser \ac{EDoS}. Nos dois regimes, portanto, a região furtiva e
 lucrativa é vazia para o Slowloris com $j\ge20$~s, e a família como um todo
-não é evadida em nenhum nível, pois o D1 reconhece cada conexão: o joelho fica entre a folga
+não é evadida em nenhum nível, pois o D1 reconhece cada conexão. A faixa em que o ataque gera custo fica entre a folga
 e o ponto em que o ataque passa a degradar o serviço, e esse intervalo, estreito
 quando a folga é pequena, já é visível para o D2.
 Um atacante que imite o tráfego legítimo e use mais origens é onde se espera

@@ -67,18 +67,18 @@ término:
 \end{enumerate}
 O grupo varia entre 1 e 3 réplicas. Os limiares de conexões por réplica derivam
 da capacidade medida de uma réplica: uma varredura de concorrência identifica o
-joelho de saturação (maior concorrência que mantém 99\% de sucesso e
-p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse joelho.
+ponto de saturação (maior concorrência que mantém 99\% de sucesso e
+p95~$\le$~500~ms), e os limiares são 75\% e 25\% desse ponto.
 
 \subsection{Cenários}
 
 Comparamos dois cenários que diferem na folga entre a carga legítima e o
 gatilho de expansão. No cenário~A, a réplica usa o Apache padrão da imagem
-(\emph{mpm\_event} com 150 \emph{workers}); o joelho medido é de 100
+(\emph{mpm\_event} com 150 \emph{workers}); o ponto de saturação medido é de 100
 conexões e os limiares, de 75 e 25 conexões por réplica. No cenário~C, o Apache
 é limitado a 7 \emph{workers} por réplica, o que corresponde a uma instância
 menor, já que o \texttt{MaxRequestWorkers} é dimensionado pela
-memória~\cite{apache_perftuning}; o joelho cai para 18 conexões e os limiares,
+memória~\cite{apache_perftuning}; o ponto de saturação cai para 18 conexões e os limiares,
 para 14 e 4. O cenário~C é um modelo em escala do regime em que o
 \emph{target tracking} opera, com a carga perto do valor-alvo
 (\Sec{res-capacidade}).
