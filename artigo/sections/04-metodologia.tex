@@ -217,8 +217,10 @@ detector supervisionado está fora do escopo (\Sec{ameacas}).
 
 \subsection{Protocolo estatístico}
 
-Como há apenas 3 rodadas legítimas por cenário, os limiares são calibrados
-deixando uma rodada de fora (\emph{leave-one-run-out}): para cada rodada
+Cada cenário tem 3 rodadas legítimas, uma por \emph{seed}, e os limiares são
+calibrados por validação cruzada deixando uma rodada de fora
+(\emph{leave-one-run-out}), para que o limiar nunca seja fixado sobre dados
+usados no ajuste: para cada rodada
 legítima, o modelo é ajustado com as outras duas e pontua as janelas (ou
 conexões, no D1) da rodada que ficou de fora. O limiar é o quantil
 $1-\alpha$, com $\alpha = 1\%$, desses escores reunidos, de modo que nenhum
