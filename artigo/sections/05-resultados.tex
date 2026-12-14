@@ -121,22 +121,29 @@ menos banda.}
 \label{fig:decomposicao}
 \end{figure}
 
-\textbf{Eficiência e preço.} O \ac{EAF} mostra onde o ataque rende mais por
-conexão mantida. No cenário~A, ele é máximo logo acima da folga: US\$~0,42 por
-mil conexões-hora com 100 conexões, contra 0,32 com 200 e 0,17 com 400, pois o
-grupo satura em 3 réplicas e cada conexão a mais rende menos. No cenário~C, as
-8 conexões lucrativas rendem US\$~2,38 por mil conexões-hora, quase 6 vezes o
-melhor nível de A, e acima disso o \ac{EAF} fica negativo.
+\textbf{Eficiência e preço.} O \ac{EAF} indica quanto prejuízo cada conexão
+mantida pelo atacante gera para a vítima. No cenário~A, o ataque é mais
+eficiente logo acima da folga: com 100 conexões, rende US\$~0,42 por mil
+conexões-hora. Com 200 conexões, o valor cai para 0,32, e com 400, para 0,17,
+porque o grupo já está no máximo de 3 réplicas e as conexões extras não geram
+custo novo. No cenário~C, as 8 conexões do único nível lucrativo rendem
+US\$~2,38 por mil conexões-hora, quase 6 vezes o melhor resultado de A. Acima
+de 8 conexões, o \ac{EAF} fica negativo, pois a fatura cai.
 
-Reprecificar o mesmo consumo com outros perfis muda a magnitude, mas não a
-forma. Com ALB no lugar do NLB, o \ac{NCO} varia menos de 0,5 ponto: as
-centenas de conexões Slowloris ficam muito abaixo das 3.000 conexões ativas de
-uma \acs{LCU}. No GCP, o \ac{NCO} cai cerca de um terço (com 100 conexões em A,
-9,6\% contra 14,6\% na AWS recalculada na mesma janela; com 400, 15,8\% contra
-23,4\%; com 8 em C, 3,0\% contra 6,4\%), porque a VM é mais barata e a saída
-mais cara, e a banda, que o ataque não aumenta, passa de 77--79\% para
-83--84\% da conta legítima. Nos três perfis, o ataque só gera custo acima da
-folga, e no cenário~C acima de 8 conexões a fatura cai.
+Para verificar se esses resultados dependem dos preços da AWS, recalculamos o
+custo de cada rodada com outros dois perfis de cobrança: o consumo é o mesmo,
+só mudam os preços. Trocar o NLB pelo ALB altera o \ac{NCO} em menos de 0,5
+ponto percentual, pois mesmo centenas de conexões Slowloris ficam muito abaixo
+das 3.000 conexões ativas que uma \acs{LCU} comporta. No GCP, o \ac{NCO} cai
+cerca de um terço. Com 100 conexões em A, fica em 9,6\%, contra 14,6\% na
+AWS; com 400, em 15,8\%, contra 23,4\%; e com 8 conexões em C, em 3,0\%,
+contra 6,4\%. Os valores da AWS aqui foram recalculados pelo mesmo método e
+por isso diferem um pouco dos da \Tab{custo}. A diferença vem dos preços: no
+GCP, a máquina é mais barata e a banda de saída é mais cara. Como o ataque
+aumenta o gasto com máquinas, mas não com banda, a parte da conta que ele
+infla pesa menos; a banda passa de 77--79\% para 83--84\% da conta legítima.
+Em todos os perfis, a forma dos resultados se mantém: o ataque só gera custo
+acima da folga, e no cenário~C a fatura cai acima de 8 conexões.
 
 \subsection{Detectabilidade}
 \label{sec:res-deteccao}
