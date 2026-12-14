@@ -268,7 +268,10 @@ primeiros 15~s e os últimos 60~s de cada rodada.
   dólar de prejuízo. A ideia vem da potência dos ataques
   RoQ~\cite{guirguis2004roq}, a razão entre o dano causado e o custo do
   atacante.
-  \item \textbf{Dano ao usuário}: taxa de sucesso (2xx/3xx) e p95 da latência
-  dos clientes HTTP legítimos durante o pulso; as falhas entram no p95 com o
-  tempo até o tempo-limite de 5~s do cliente.
+  \item \textbf{Dano ao usuário}: mede o que o usuário legítimo sente durante o
+  pulso, com duas métricas dos clientes HTTP. A primeira é a taxa de sucesso,
+  a fração de requisições respondidas com código de status 2xx ou 3xx. A
+  segunda é o p95 da latência, o tempo abaixo do qual ficam 95\% das
+  requisições. Uma requisição que falha entra no p95 com o tempo-limite do
+  cliente, de 5~s, para que as falhas não fiquem de fora da conta.
 \end{itemize}
