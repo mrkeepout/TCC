@@ -44,24 +44,20 @@ export PYDASH_SOURCE_DIR="${PYDASH_SOURCE_DIR:-/home/mrkeepout/pydash}"
 export PYDASH_MEDIA_DIR="${PYDASH_MEDIA_DIR:-/home/mrkeepout/dash-content}"
 OVR="$DEMO/.edos_overrides.py"
 CENARIO="${CENARIO:-C}"
-GRADE="${GRADE:-10:1:1.0 20:1:1.0 40:1:1.0 5:4:1.0 4:5:1.0 3:8:1.0}"
+GRADE="${GRADE-10:1:1.0 20:1:1.0 40:1:1.0 5:4:1.0 4:5:1.0 3:8:1.0}"
 SEEDS="${SEEDS:-1 2 3}"
 DUR="${DUR:-900}"
 MIN_LIVRE_GB="${MIN_LIVRE_GB:-15}"
 PREFIXO="${PREFIXO:-mimetico-$(echo "$CENARIO" | tr A-Z a-z)}"
+# N_CLIENTES muda o tamanho da frota legitima (C: padrao 20; R: padrao 120).
+# Pico legitimo (flash crowd), so benignas com mais clientes:
+#   N_CLIENTES=40 GRADE="" PREFIXO=pico-c-n40 bash varredura_mimetico.sh
 
 cenario() {  # bloco de config do cenario (frota, replica, limiar)
   if [ "$CENARIO" = "C" ]; then
     local bj="$DEMO/flows/benchmark_w7.json"
-    cat <<PY
-FLEET = [
-    {'profile': 'mixed',    'count': 9},
-    {'profile': 'browsing', 'count': 5},
-    {'profile': 'mailing',  'count': 5},
-    {'profile': 'pydash',   'count': 1},
-]
-REPLICA_MAX_WORKERS = 7
-PY
+    frota "${N_CLIENTES:-20}"
+    echo "REPLICA_MAX_WORKERS = 7"
     if [ -f "$bj" ]; then
       "$PY" - "$bj" <<'PYEOF'
 import json, sys
@@ -73,6 +69,10 @@ PYEOF
     else
       echo "AVISO: $bj nao existe (rode varredura_folga.sh bench com W=7)" >&2
     fi
+  elif [ "$CENARIO" = "R" ]; then
+    # Tamanho real (item 2): replica padrao (W=150, gatilho padrao 75 do
+    # benchmark), N_CLIENTES legitimos (padrao 120), rede /23.
+    frota "${N_CLIENTES:-120}"
   else
     cat <<PY
 FLEET = [
@@ -83,6 +83,19 @@ FLEET = [
 ]
 PY
   fi
+}
+
+frota() {  # $1 = N clientes; mesma proporcao do cenario C (9/5/5/1 em 20) + 1 pyDash
+  local n=$1 r mixed brow mail
+  r=$(( n - 1 )); mixed=$(( (r * 9 + 9) / 19 )); brow=$(( (r - mixed) / 2 )); mail=$(( r - mixed - brow ))
+  cat <<PY
+FLEET = [
+    {'profile': 'mixed',    'count': $mixed},
+    {'profile': 'browsing', 'count': $brow},
+    {'profile': 'mailing',  'count': $mail},
+    {'profile': 'pydash',   'count': 1},
+]
+PY
 }
 
 override() {  # $1 nome  $2 seed  $3 origens  $4 sessoes/origem  $5 think-scale

@@ -104,6 +104,9 @@ def main(argv=None):
     ap.add_argument('--janelas', type=float, nargs='+', default=[10, 30])
     ap.add_argument('--fpr', type=float, default=0.01)
     ap.add_argument('--saida', default='out/mimetico')
+    ap.add_argument('--picos', nargs='*', default=[],
+                    help='rodadas benignas de pico legitimo (flash crowd): fracao das janelas '
+                         'em alarme com os mesmos limiares (D2 separa ataque de crescimento?)')
     a = ap.parse_args(argv)
 
     ben = sorted(glob.glob(os.path.join(a.rodadas, f'{a.prefixo}-benigna-s*')))
@@ -207,6 +210,30 @@ def main(argv=None):
               f'1d thr {c["thr2"]["1d"]:.1f} (FPR {c["fpr2"]["1d"]:.3f}), '
               f'D3 thr {c["thr3"]:.0f} conns/IP (FPR {c["fpr3"]:.3f}, max benigno {c["max3"]:.0f})')
     print(ag.round(2).to_string(index=False))
+
+    # ---- pico legitimo: mesmas janelas/limiares, rodada inteira (nao ha pulso)
+    pic = []
+    for d in a.picos:
+        if not os.path.isfile(os.path.join(d, 'final_report_conn.csv')):
+            continue
+        c1, _ = conexoes_d1(d)
+        c2 = M.conexoes(d)
+        t0, t1 = M.faixa(d)
+        for j in a.janelas:
+            c = cal[j]
+            st, X2 = M.janelas(c2, t0, t1, j, 'causal')
+            sc2 = c['det2'].score(X2)
+            _, s3 = d3_janelas(c1, t0, t1, j)
+            pic.append(dict(rodada=os.path.basename(d.rstrip('/')), j=j,
+                            clientes=c1.src.nunique(),
+                            d2maha=float(np.mean(sc2['maha'] > c['thr2']['maha'])),
+                            d21d=float(np.mean(sc2['1d'] > c['thr2']['1d'])),
+                            d3=float(np.mean(s3 > c['thr3'])), d3_max=float(s3.max())))
+    if pic:
+        dp = pd.DataFrame(pic)
+        dp.to_csv(os.path.join(a.saida, 'pico_det.csv'), index=False)
+        print('\nPICO LEGITIMO (fracao das janelas da rodada em alarme, mesmos limiares):')
+        print(dp.round(2).to_string(index=False))
 
 
 if __name__ == '__main__':
