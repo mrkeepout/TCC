@@ -198,32 +198,40 @@ de 4 conexões de ataque, ele dispara mesmo depois de removermos todas as
 conexões do atacante. Ou seja, parte do que o D2 detecta nesse cenário é o
 efeito do ataque sobre os outros usuários, e não o ataque em si.
 
-A latência até o primeiro alarme foi de 15 a 40~s, conforme $j$, contra 181~s
-até a primeira réplica no cenário~A e 187 a 367~s no cenário~C. Os 3 pontos de
-60~s exigidos pelo \emph{target tracking} deixam ao defensor cerca de 2,5~min entre o alarme e a
-primeira cobrança.
+O D2 também é rápido. O primeiro alarme veio entre 15 e 40~s após o início do
+pulso, conforme $j$. A primeira réplica extra só entrou após 181~s no
+cenário~A e após 187 a 367~s no cenário~C, porque o \emph{target tracking}
+exige 3 pontos de 60~s acima do limiar. Isso deixa ao defensor cerca de
+2,5~min entre o alarme e a primeira cobrança extra.
 
 \textbf{D1 e D3.} A \Tab{d1d3} mostra os outros dois detectores nos mesmos
-níveis. O D1 classifica 99\% das conexões Slowloris no cenário~A e 94\% no
-cenário~C, sem as sondas, com \ac{AUC} de 0,99, e fica acima de 94\% em todos
-os níveis dos dois cenários, inclusive com 2 conexões. A conexão Slowloris é
-extrema por si só: longa, com poucos bytes e quase nenhuma resposta. Há dois
-custos. A latência é de cerca de 21~s, pois a conexão só é pontuada quando o
-\texttt{mod\_reqtimeout} a encerra. E 1\% de \ac{FPR} por conexão equivale a
-0,7 alarme falso por minuto no cenário~A e 1,2 no cenário~C, que têm 69 e 122
-conexões legítimas por minuto; na prática, o D1 precisaria agregar alarmes
-por origem ou por janela, o que o aproxima do D2 e do D3.
+níveis de ataque. O D1, que julga cada conexão isoladamente, reconhece quase
+todas as conexões Slowloris: 99\% no cenário~A e 94\% no cenário~C, sem as
+sondas, com \ac{AUC} de 0,99. Ele fica acima de 94\% em todos os níveis dos
+dois cenários, mesmo com apenas 2 conexões. Isso acontece porque uma conexão
+Slowloris é muito diferente de uma conexão legítima mesmo sozinha: dura muito,
+transfere poucos bytes e quase não recebe resposta. O D1 tem, porém, duas
+limitações. A primeira é a demora: ele só avalia uma conexão quando ela
+termina, e a conexão Slowloris só termina quando o \texttt{mod\_reqtimeout} a
+derruba, cerca de 21~s depois de aberta. A segunda são os alarmes falsos. Errar
+em 1\% das conexões parece pouco, mas os cenários~A e C têm 69 e 122 conexões
+legítimas por minuto, o que dá 0,7 e 1,2 alarme falso por minuto. Para ser
+usado na prática, o D1 teria de juntar os alarmes por origem ou por janela, e
+aí passaria a funcionar como o D2 e o D3.
 
-O D3 depende do número de conexões por origem. Nas rodadas legítimas, nenhum
-cliente manteve mais de 3 conexões abertas ao mesmo tempo no cenário~A, nem
-mais de 5 no cenário~C, e esses são os limiares. No cenário~A, cada atacante
-mantém dezenas de conexões, e o D3 detecta 100\% das janelas em todos os
-níveis, com o primeiro alarme cerca de 13~s após o início do pulso ($j=5$~s).
-No cenário~C, com 2 ou 4 conexões (1 ou 2 por atacante) a detecção é nula; com
-8 conexões (4 por atacante, perto do máximo legítimo), de 63\% a 75\%; e a
-partir de 12, de 100\%. Como 4 conexões por origem já ficam no limite, um
-atacante que dividisse as 8 conexões lucrativas entre 4 origens tenderia a
-evadir o D3, embora não o D1; não medimos esse caso.
+O D3 conta quantas conexões cada origem mantém abertas ao mesmo tempo. O
+limiar é o maior valor visto nas rodadas legítimas: nenhum cliente passou de 3
+conexões simultâneas no cenário~A, nem de 5 no cenário~C. No cenário~A, cada
+atacante mantém dezenas de conexões, muito acima disso, e o D3 detecta 100\%
+das janelas em todos os níveis, com o primeiro alarme cerca de 13~s após o
+início do pulso ($j=5$~s). No cenário~C, o ataque usa tão poucas conexões que
+cada atacante fica perto de um cliente comum. Com 2 ou 4 conexões no total (1
+ou 2 por atacante), o D3 não detecta nada. Com 8 conexões (4 por atacante,
+perto do máximo visto nos clientes legítimos), detecta de 63\% a 75\% das janelas. A partir de
+12 conexões, detecta todas. Isso sugere uma forma simples de evasão: um
+atacante que espalhasse as 8 conexões lucrativas por 4 origens, com 2 em cada,
+provavelmente passaria despercebido pelo D3, embora não pelo D1. Esse caso não
+foi medido.
 
 \begin{table}[t]
 \centering
