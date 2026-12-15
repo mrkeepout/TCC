@@ -107,7 +107,11 @@ PY
 pronta() { ls -1d "$DEMO"/rodadas/"$1"_*/edos_metrics.json >/dev/null 2>&1; }
 pasta()  { ls -1dt "$DEMO"/rodadas/"$1"_* 2>/dev/null | head -n1; }
 livre_gb() { df -P -BG "$DEMO" | awk 'NR==2 {gsub("G","",$4); print $4}'; }
-nome_atk() { echo "$PREFIXO-m$1-c$2-ts$3-s$4"; }  # m origens, c sessoes, ts, seed
+# A pasta da rodada troca o ponto do think-scale por traco (EXPERIMENT_NAME
+# 'ts1.0' vira a pasta 'ts1-0'). Geramos o nome JA com traco, senao pronta() e
+# pasta() (que globam por este nome) nunca casam a pasta -> rodada refeita no
+# resume e, pior, o passo de metricas pareadas (pasta "$nome" vazio) nao roda.
+nome_atk() { echo "$PREFIXO-m$1-c$2-ts${3//./-}-s$4"; }  # m origens, c sessoes, ts, seed
 
 rodar() {  # $1 nome  $2 seed  $3 origens  $4 c  $5 ts
   if pronta "$1"; then echo "-- $1 ja feita, pulando"; return; fi

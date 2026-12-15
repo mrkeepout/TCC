@@ -41,15 +41,47 @@ import json
 import os
 import re
 import statistics as st
+import subprocess
+import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO = os.path.dirname(HERE)
-NAME_RE = re.compile(r'-m(\d+)-c(\d+)-ts([0-9.]+)-s(\d+)(?:_|$)')
+# O nome da pasta troca o ponto do think-scale por traco (ts1.0 -> ts1-0), entao
+# aceitamos [0-9.\-] no token; M, C e seed vem do nome, o think-scale vem do
+# manifesto (float exato), para nao depender da forma do token.
+NAME_RE = re.compile(r'-m(\d+)-c(\d+)-ts[0-9.\-]+-s(\d+)(?:_|$)')
 
 
 def _latest(pattern):
     paths = sorted(glob.glob(pattern), key=os.path.getmtime, reverse=True)
     return paths[0] if paths else None
+
+
+def _ensure_pareado(run_dir, rodadas, prefixo, seed, compute):
+    """Return the paired-metrics dict. If edos_metrics_pareado.json is present
+    in the run dir, read it. Otherwise (the sweep's paired step did not write
+    it), compute it read-only against the same-seed benign run, writing the JSON
+    to a temp file (rodadas/ is root-owned, so we never write there)."""
+    inplace = _load_json(os.path.join(run_dir, 'edos_metrics_pareado.json'))
+    if inplace is not None:
+        return inplace
+    if not compute:
+        return None
+    baseline = _latest(os.path.join(rodadas, f'{prefixo}-benigna-s{seed}_*'))
+    if not baseline:
+        return None
+    out = os.path.join(tempfile.gettempdir(),
+                       f'pareado_{os.path.basename(run_dir)}.json')
+    try:
+        subprocess.run([sys.executable, 'edos_metrics.py', '--run-dir', run_dir,
+                        '--baseline', baseline, '--out', out],
+                       cwd=DEMO, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                       timeout=180)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    return _load_json(out)
 
 
 def _load_json(path):
@@ -82,7 +114,7 @@ def _cost_series(run_dir):
     return (max(ac) if ac else None), (max(billed) if billed else None)
 
 
-def collect(rodadas, prefixo):
+def collect(rodadas, prefixo, compute=True):
     rounds = {}  # (M, C, TS) -> list of per-seed dicts
     seen = set()
     for metrics in glob.glob(os.path.join(rodadas, f'{prefixo}-m*-c*-ts*', 'edos_metrics.json')):
@@ -91,15 +123,16 @@ def collect(rodadas, prefixo):
         m = NAME_RE.search(base)
         if not m:
             continue
-        M, C, TS, seed = int(m[1]), int(m[2]), float(m[3]), int(m[4])
+        M, C, seed = int(m[1]), int(m[2]), int(m[3])
+        man = _load_json(os.path.join(run_dir, 'run_manifest.json')) or {}
+        cfg = man.get('config', {})
+        TS = float(cfg.get('MIMIC_THINK_SCALE', 1.0))
         if (M, C, TS, seed) in seen:
             continue
         seen.add((M, C, TS, seed))
-        man = _load_json(os.path.join(run_dir, 'run_manifest.json')) or {}
-        cfg = man.get('config', {})
         pulse_on = cfg.get('PULSE_ON', 720)
         trigger = cfg.get('SCALE_UP_CONN')
-        pareado = _load_json(os.path.join(run_dir, 'edos_metrics_pareado.json'))
+        pareado = _ensure_pareado(run_dir, rodadas, prefixo, seed, compute)
         ac_max, billed_max = _cost_series(run_dir)
         rec = {
             'seed': seed, 'dir': base,
@@ -157,9 +190,11 @@ def main():
     p.add_argument('--rodadas', default=os.path.join(DEMO, 'rodadas'))
     p.add_argument('--prefixo', default='mimetico-c')
     p.add_argument('--out', default=None, help='CSV de saida (opcional)')
+    p.add_argument('--no-compute', action='store_true',
+                   help='nao recalcular o pareado que faltar (so le o que existe)')
     a = p.parse_args()
 
-    rounds = collect(a.rodadas, a.prefixo)
+    rounds = collect(a.rodadas, a.prefixo, compute=not a.no_compute)
     if not rounds:
         print(f'nenhuma rodada de ataque {a.prefixo}-m*-c*-ts* com edos_metrics.json '
               f'em {a.rodadas}')
