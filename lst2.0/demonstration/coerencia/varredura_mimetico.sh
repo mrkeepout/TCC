@@ -12,7 +12,19 @@
 # usa a replica padrao (W=150) e a frota de 5 clientes da varredura A.
 #
 # Grade: GRADE = lista "M:C:TS" (origens : sessoes por origem : think-scale).
-# Padrao (fase 1, mimica pura TS=1): total de sessoes 10-80 com C = 1 e 2.
+# Projeto do atacante barato-e-distribuido (decidido com o Gabriel 15/12):
+#   - minimizar IPs: encher cada origem ate ~o limite do D3 (p99 benigno de
+#     conexoes/IP = 5 no cenario C), em vez de 1 sessao por IP;
+#   - carga so o suficiente para cruzar o gatilho (passar vira DoS e a conta cai);
+#   - cada sessao e um usuario benigno fiel (TS=1), sem degradar (defensavel).
+# A grade padrao conta a historia em 3 partes, todas TS=1:
+#   (a) borda do gatilho, 1 sessao/IP: 10, 20, 40 origens;
+#   (b) empacotamento: ~20 sessoes com 1, 4 e 5 sessoes/IP (20x1, 5x4, 4x5) ->
+#       mesma carga, menos IPs conforme sobe C, tudo <= limite do D3;
+#   (c) borda do D3: 3x8 (8 sessoes/IP, acima do p99 5) -> o D3 volta a disparar.
+# A analise (analise_mimetico.py) mede os DOIS custos: sobrecusto da vitima (NCO)
+# e custo do atacante (banda dos IPs atacantes + conexao-hora) -> fator de
+# amplificacao (EAF), alem de D1/D2/D3.
 #
 # Uso (WSL, root, mesmas variaveis do pyDash das outras varreduras):
 #   sudo env PYDASH_SOURCE_DIR=... PYDASH_MEDIA_DIR=... bash varredura_mimetico.sh
@@ -32,7 +44,7 @@ export PYDASH_SOURCE_DIR="${PYDASH_SOURCE_DIR:-/home/mrkeepout/pydash}"
 export PYDASH_MEDIA_DIR="${PYDASH_MEDIA_DIR:-/home/mrkeepout/dash-content}"
 OVR="$DEMO/.edos_overrides.py"
 CENARIO="${CENARIO:-C}"
-GRADE="${GRADE:-10:1:1.0 20:1:1.0 40:1:1.0 80:1:1.0 5:2:1.0 10:2:1.0 20:2:1.0 40:2:1.0}"
+GRADE="${GRADE:-10:1:1.0 20:1:1.0 40:1:1.0 5:4:1.0 4:5:1.0 3:8:1.0}"
 SEEDS="${SEEDS:-1 2 3}"
 DUR="${DUR:-900}"
 MIN_LIVRE_GB="${MIN_LIVRE_GB:-15}"
