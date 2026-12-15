@@ -6,29 +6,36 @@ o comportamento documentado de um provedor de nuvem e, sobre esse ambiente,
 caracterizou ataques \acs{EDoS} de baixa vazão pelo custo do atacante, pela
 detectabilidade e pelo dano à vítima.
 
-O Slowloris causa \ac{EDoS} de fato contra um autoescalador guiado por
-conexões: com a configuração padrão do Apache, 100 conexões de 2 origens
-elevam a fatura em 14\% e 400, em 23\%, sem que o usuário legítimo perceba até
-200 conexões. O que decide se o ataque gera custo é a folga entre a carga
-legítima e o gatilho de expansão, não o intervalo entre envios, que o
-\texttt{mod\_reqtimeout} torna irrelevante. Com folga grande, o atacante
-precisa de muitas conexões; com folga pequena, 8 bastam, mas acima disso o
-ataque derruba o serviço e reduz a fatura. A furtividade do ataque lucrativo
-depende do detector. Com janelas de 5 a 10~s, ele escapa de 45\% a 66\% das
-janelas do detector por janela, e com poucas conexões por origem escapa do
-detector por origem, que no cenário~C perde de 25\% a 37\% das janelas já no
-único nível lucrativo. Com janelas de 20~s ou mais, o detector por janela o
-identifica em pelo menos 95\% das janelas, o detector por conexão reconhece
-mais de 94\% das conexões em qualquer nível, e o alarme chega cerca de 2,5~min
-antes da primeira cobrança. Detectar, contudo, não é mitigar: com 1\% de
-alarme falso por janela, 8\% a 13\% dos minutos legítimos têm ao menos um
-alarme, e o custo só é evitado se o operador agir dentro desse intervalo.
+O Slowloris consegue, de fato, aumentar a conta da vítima quando o
+autoescalador decide pelo número de conexões. Com o Apache na configuração
+padrão, 100 conexões vindas de 2 origens aumentaram a fatura em 14\%, e 400
+conexões, em 23\%. Até 200 conexões, os usuários legítimos não perceberam
+nenhuma piora no serviço. O que determina se o ataque gera custo é a folga entre
+a carga legítima e o gatilho de expansão. O intervalo entre os envios do
+atacante não importa, porque o \texttt{mod\_reqtimeout} derruba as conexões
+lentas em cerca de 20~s de qualquer forma. Com folga grande, o atacante precisa
+de muitas conexões para fazer o grupo crescer. Com folga pequena, 8 conexões
+bastam; acima disso, porém, o ataque derruba o serviço, os clientes legítimos
+deixam de baixar dados e a fatura diminui, em vez de aumentar.
 
-Como trabalhos futuros, destacam-se: o atacante que imita o tráfego legítimo
-e distribui o ataque entre mais origens, onde se espera que a região furtiva
-se abra; a comparação entre Yo-Yo e ataque sustentado em rodadas com vários
-ciclos; o modelo literal com réplica padrão e cerca de 120 clientes; o Slow
-POST contra um serviço que aceite corpo de requisição; e a replicação em nuvem
+Se o ataque lucrativo passa despercebido ou não depende do detector. Com
+janelas curtas, de 5 a 10~s, o D2 deixa passar de 45\% a 66\% das janelas de
+ataque. Quando cada origem abre poucas conexões, o D3 também falha: no
+cenário~C, ele perde de 25\% a 37\% das janelas já no único nível que dá lucro
+ao atacante. Por outro lado, com janelas de 20~s ou mais, o D2 detecta o ataque
+em pelo menos 95\% das janelas, e o D1 reconhece mais de 94\% das conexões
+Slowloris em qualquer nível. Além disso, o alarme chega cerca de 2,5~min antes
+de a primeira réplica extra começar a ser cobrada. Detectar, porém, não é o
+mesmo que evitar o prejuízo. Mesmo com apenas 1\% de alarme falso por janela,
+de 8\% a 13\% dos minutos sem ataque têm ao menos um alarme falso, e o custo só
+é evitado se o operador reagir nesses 2,5~min.
+
+Ficam como trabalhos futuros: um atacante que imite o tráfego legítimo e
+espalhe o ataque por mais origens, caso em que se espera que surja uma faixa
+de ataque lucrativo e não detectado; a comparação entre o Yo-Yo e o ataque
+sustentado em rodadas longas, com vários ciclos; o cenário em tamanho real,
+com a réplica padrão e cerca de 120 clientes; o Slow POST contra um serviço que
+aceite corpo de requisição; e a repetição dos experimentos em uma nuvem
 comercial.
 
 \section*{Agradecimentos}
