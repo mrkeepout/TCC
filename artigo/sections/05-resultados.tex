@@ -185,16 +185,18 @@ $j$ (s) & AUC & Det. & s/ sond. & Lat. (s) & AUC & Det. & s/ sond. & Lat. (s) \\
 \end{tabular}}
 \end{table}
 
-Dois cuidados qualificam esses números. Primeiro, o \texttt{slowhttptest}
-verifica a disponibilidade do alvo com requisições completas a partir do IP do
-atacante (cerca de 460 por rodada); elas aumentam o número de conexões e de
-origens na janela. Descontá-las reduz pouco a detecção no cenário~A, mas a
-reduz de forma marcante no nível mais baixo do cenário~C (de 98\% para 6\% em
-$j=10$~s com 2 conexões), e um atacante real não precisaria delas. Por isso a
-\Fig{fronteira} usa a detecção sem sondas. Segundo, no cenário~C a degradação
-dos clientes legítimos também altera as janelas: a partir de 4 conexões, o
-detector dispara mesmo com todas as conexões do atacante removidas, ou seja,
-parte da detecção vem do dano e não da assinatura.
+Dois fatores inflam esses números, e por isso merecem atenção. O primeiro são as
+sondas do \texttt{slowhttptest} (\Sec{metodologia}): como são conexões extras
+vindas do atacante, elas deixam a janela mais diferente do tráfego normal. No
+cenário~A, retirá-las quase não muda a detecção. No cenário~C, com poucas
+conexões, a diferença é grande: com 2 conexões e $j=10$~s, a detecção cai de
+98\% para 6\%. Como um atacante real não precisaria das sondas, a
+\Fig{fronteira} usa a detecção sem elas. O segundo fator é o dano aos clientes
+legítimos no cenário~C. Quando o serviço fica lento, as conexões legítimas
+também mudam de cara, e isso por si só já chama a atenção do detector: a partir
+de 4 conexões de ataque, ele dispara mesmo depois de removermos todas as
+conexões do atacante. Ou seja, parte do que o D2 detecta nesse cenário é o
+efeito do ataque sobre os outros usuários, e não o ataque em si.
 
 A latência até o primeiro alarme foi de 15 a 40~s, conforme $j$, contra 181~s
 até a primeira réplica no cenário~A e 187 a 367~s no cenário~C. Os 3 pontos de
