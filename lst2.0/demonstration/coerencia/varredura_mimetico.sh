@@ -49,6 +49,14 @@ SEEDS="${SEEDS:-1 2 3}"
 DUR="${DUR:-900}"
 MIN_LIVRE_GB="${MIN_LIVRE_GB:-15}"
 PREFIXO="${PREFIXO:-mimetico-$(echo "$CENARIO" | tr A-Z a-z)}"
+# ATAQUE=slowloris troca o mimetico pelo slowloris (slowhttptest) na MESMA grade:
+#   M origens x C conexoes lentas por origem (SLOW_CONNS=C); o token ts fica so
+#   para manter o nome compativel com o agregador. Comparacao dos 3 cantos.
+ATAQUE="${ATAQUE:-mimic}"
+# PREFIXO_BEN: prefixo das benignas usadas no par do NCO (padrao = PREFIXO).
+# Apontar para benignas ja feitas com a MESMA config/seed evita refaze-las,
+# p.ex. ATAQUE=slowloris PREFIXO=slowesp-c PREFIXO_BEN=mimetico-c.
+PREFIXO_BEN="${PREFIXO_BEN:-$PREFIXO}"
 # N_CLIENTES muda o tamanho da frota legitima (C: padrao 20; R: padrao 120).
 # Pico legitimo (flash crowd), so benignas com mais clientes:
 #   N_CLIENTES=40 GRADE="" PREFIXO=pico-c-n40 bash varredura_mimetico.sh
@@ -104,10 +112,11 @@ EXPERIMENT_NAME = '$1'
 SEED = $2
 NUM_ATTACKERS = $3
 ATTACK_MODE = 'yoyo'
-SLOW_TEST = 'mimic'
-MIMIC_CONNS = $4
-MIMIC_PROFILE = 'mixed'
-MIMIC_THINK_SCALE = $5
+$(if [ "$ATAQUE" = slowloris ]; then
+    printf "SLOW_TEST = 'slowloris'\nSLOW_CONNS = %s\n" "$4"
+  else
+    printf "SLOW_TEST = 'mimic'\nMIMIC_CONNS = %s\nMIMIC_PROFILE = 'mixed'\nMIMIC_THINK_SCALE = %s\n" "$4" "$5"
+  fi)
 PULSE_ON = 720
 PULSE_OFF = 1620
 PYDASH_ENABLED = True
@@ -146,7 +155,7 @@ rodar() {  # $1 nome  $2 seed  $3 origens  $4 c  $5 ts
 }
 
 plano() {
-  for s in $SEEDS; do echo "$PREFIXO-benigna-s$s"; done
+  for s in $SEEDS; do echo "$PREFIXO_BEN-benigna-s$s"; done
   for s in $SEEDS; do for g in $GRADE; do
     IFS=: read -r m c ts <<<"$g"; nome_atk "$m" "$c" "$ts" "$s"
   done; done
@@ -164,13 +173,13 @@ for g in $GRADE; do m=${g%%:*}
   [ "$m" -le 152 ] || { echo "ERRO: $m origens > 152 (faixa .103-.254)"; exit 1; }
 done
 # 1) benignas (par do NCO e limiar LOO dos detectores)
-for s in $SEEDS; do rodar "$PREFIXO-benigna-s$s" "$s" 0 1 1.0; done
+for s in $SEEDS; do rodar "$PREFIXO_BEN-benigna-s$s" "$s" 0 1 1.0; done
 # 2) ataques, seed por seed
 for s in $SEEDS; do
   for g in $GRADE; do
     IFS=: read -r m c ts <<<"$g"; nome="$(nome_atk "$m" "$c" "$ts" "$s")"
     rodar "$nome" "$s" "$m" "$c" "$ts" < /dev/null
-    b="$(pasta "$PREFIXO-benigna-s$s")"; a="$(pasta "$nome")"
+    b="$(pasta "$PREFIXO_BEN-benigna-s$s")"; a="$(pasta "$nome")"
     if [ -n "$b" ] && [ -n "$a" ] && [ ! -f "$a/edos_metrics_pareado.json" ]; then
       (cd "$DEMO" && "$PY" edos_metrics.py --run-dir "$a" --baseline "$b" \
           --out "$a/edos_metrics_pareado.json" >/dev/null </dev/null) || echo "AVISO: metricas pareadas de $nome falharam"
