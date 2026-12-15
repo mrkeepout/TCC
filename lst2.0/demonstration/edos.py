@@ -313,6 +313,23 @@ def createAttackers() -> None:
         nodes[name] = Host(name)
         nodes[name].instantiate(cfg.linuxclient)
         attachHost(nodes[name], cfg.attacker_ip(i))
+        if cfg.SLOW_TEST == 'mimic':
+            # Atacante mimético: sessões do gerador benigno (client_profiles.py)
+            # saindo desta origem. Ver edos_attack/mimic_attacker.py.
+            nodes[name].copyLocalToContainer('client_profiles.py',
+                                             '/home/client_profiles.py')
+            nodes[name].copyLocalToContainer('edos_attack/mimic_attacker.py',
+                                             '/home/mimic_attacker.py')
+            nodes[name].run(
+                f"bash -c 'python3 /home/mimic_attacker.py --name {name} "
+                f"--mode {cfg.ATTACK_MODE} --target {cfg.TARGET_VIP} "
+                f"--port {cfg.TARGET_PORT} --conns {cfg.MIMIC_CONNS} "
+                f"--profile {cfg.MIMIC_PROFILE} "
+                f"--think-scale {cfg.MIMIC_THINK_SCALE} "
+                f"--pulse-on {cfg.PULSE_ON} --pulse-off {cfg.PULSE_OFF} "
+                f"--duration {cfg.EXPERIMENT_DURATION} --seed {cfg.SEED} "
+                f"--origin-id {i} > /home/attacker.log 2>&1 &'")
+            continue
         nodes[name].copyLocalToContainer('edos_attack/edos_attacker.py',
                                          '/home/edos_attacker.py')
         nodes[name].run(
@@ -493,7 +510,8 @@ def collectContainerLogs():
         if name.startswith('a'):
             # SIGTERM lets the attacker write its 'stop' event before the copy.
             subprocess.run(["docker", "exec", name, "pkill", "-TERM", "-f",
-                            "edos_attacker.py"], capture_output=True)
+                            "edos_attacker.py|mimic_attacker.py"],
+                           capture_output=True)
             time.sleep(1)
             # Real pulse times (edos_metrics.py splits ON/OFF with them).
             subprocess.run(["docker", "cp", f"{name}:/home/attack_events.csv",

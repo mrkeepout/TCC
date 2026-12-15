@@ -413,7 +413,7 @@ del _copy
 # ATTACK_MODE: "sustained" keeps the service pinned at MAX; "yoyo" pulses the
 # load to force repeated scale-up/scale-down cycles (classic EDoS).
 ATTACK_MODE = 'yoyo'  # sustained | yoyo
-SLOW_TEST = 'slowloris'   # slowloris | slowpost | slowread
+SLOW_TEST = 'slowloris'   # slowloris | slowpost | slowread | mimic
 SLOW_CONNS = 200          # slowhttptest -c : concurrent connections per attacker
 SLOW_RATE = 50            # slowhttptest -r : connections opened per second
 SLOW_INTERVAL = 3        # slowhttptest -i : seconds between follow-up data
@@ -434,6 +434,16 @@ SLOW_INTERVAL = 3        # slowhttptest -i : seconds between follow-up data
 # datapoints to scale out, 15-of-15 to scale in, 300 s cooldown and 300 s
 # deregistration delay.
 PULSE_ON = 720            # yoyo: seconds attacking
+
+# --- Atacante MIMETICO (SLOW_TEST = 'mimic'; exploratorio) -------------------
+# Cada atacante (uma origem, um IP) roda MIMIC_CONNS sessoes concorrentes do
+# gerador benigno (client_profiles.py, perfil MIMIC_PROFILE), sem slowhttptest.
+# MIMIC_THINK_SCALE multiplica todos os think-times: 1.0 = identico ao benigno;
+# < 1 segura conexao por mais tempo (mais carga por origem, menos furtivo).
+# NUM_ATTACKERS vira o numero de ORIGENS (ate ~152: .103-.254).
+MIMIC_CONNS = 2
+MIMIC_PROFILE = 'mixed'
+MIMIC_THINK_SCALE = 1.0
 PULSE_OFF = 1620          # yoyo: seconds idle
 
 # Slow Read (-X) shaping: a small advertised window + slow read cadence keeps the
