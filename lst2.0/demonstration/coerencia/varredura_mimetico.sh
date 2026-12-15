@@ -19,10 +19,17 @@
 #   bash varredura_mimetico.sh plano
 #   GRADE="20:2:0.25 40:2:0.25" SEEDS="1" sudo env ... bash varredura_mimetico.sh
 # Retomavel: rodada com edos_metrics.json pronto e pulada.
-set -euo pipefail
+# Sem set -e: a varredura trata os erros na mao (|| echo, _invalidas, checagem
+# de disco com exit 3). Com set -e, um comando auxiliar que retorna != 0 (um
+# `ls | head` sem casar sob pipefail, p.ex.) derrubava a noite inteira.
+set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEMO="$(cd "$HERE/.." && pwd)"
 PY="${PYTHON:-python3}"
+# Padroes do WSL do Gabriel, caso o lancamento nao passe as variaveis (a regra
+# NOPASSWD casa `bash .../coerencia/*`, entao nao da pra usar `env` na frente).
+export PYDASH_SOURCE_DIR="${PYDASH_SOURCE_DIR:-/home/mrkeepout/pydash}"
+export PYDASH_MEDIA_DIR="${PYDASH_MEDIA_DIR:-/home/mrkeepout/dash-content}"
 OVR="$DEMO/.edos_overrides.py"
 CENARIO="${CENARIO:-C}"
 GRADE="${GRADE:-10:1:1.0 20:1:1.0 40:1:1.0 80:1:1.0 5:2:1.0 10:2:1.0 20:2:1.0 40:2:1.0}"
