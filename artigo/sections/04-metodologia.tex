@@ -9,12 +9,12 @@ afastem dele são declarados como fator experimental.
 
 \subsection{Testbed e topologia}
 
-O testbed estende o LST~2.0~\cite{kaihara2022lst}. Todos os nós são contêineres
+O testbed estende o \acs{LST}~2.0~\cite{kaihara2022lst}. Todos os nós são contêineres
 numa única sub-rede /24, ligados a um switch \ac{OVS} gerenciado por um
 controlador \ac{SDN} (\Fig{topologia}).
 \begin{itemize}
   \item \textbf{balanceador de carga}, com \ac{VIP} único, que encaminha
-  conexões TCP em \emph{round-robin} para as réplicas registradas, contabiliza
+  conexões \acs{TCP} em \emph{round-robin} para as réplicas registradas, contabiliza
   conexões ativas, novas conexões e bytes por sentido, e executa os
   \emph{health checks};
   \item \textbf{réplicas web} (Apache na porta 80, com
@@ -23,8 +23,7 @@ controlador \ac{SDN} (\Fig{topologia}).
   \item \textbf{clientes legítimos} e \textbf{atacantes}, em faixas de endereço
   disjuntas e externas ao grupo de réplicas.
 \end{itemize}
-O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos com
-\texttt{tc} (\emph{traffic control}, ferramenta do Linux), valor próximo da mediana global de banda larga fixa medida em
+O enlace de cada cliente legítimo é limitado a 120~Mbit/s simétricos, valor próximo da mediana global de banda larga fixa medida em
 2026~\cite{ookla2026}; sem esse limite, os clientes baixariam a centenas de
 Mbit/s pela ponte local e o \emph{buffer} do pyDash, um \emph{player} de vídeo, nunca esvaziaria.
 Já os atacantes não são limitados, pois ataques lentos quase não usam banda. A
@@ -45,8 +44,8 @@ autoescalador roda no host e não está na rota dos pacotes).}
 \subsection{Autoescalador e ciclo de vida das réplicas}
 
 O modelo de referência é um grupo do \ac{EC2} Auto Scaling atrás de um
-\ac{NLB}, o balanceador da AWS que opera na camada de transporte: ele
-repassa conexões TCP sem ler o conteúdo HTTP. O sinal de carga é o
+\ac{NLB}, o balanceador da \acs{AWS} que opera na camada de transporte: ele
+repassa conexões \acs{TCP} sem ler o conteúdo \acs{HTTP}. O sinal de carga é o
 número de conexões ativas por réplica, amostrado a cada 5~s e agregado em
 pontos de 60~s, como a estatística média do CloudWatch~\cite{aws_target_tracking}.
 A expansão ocorre após 3 pontos consecutivos acima do limiar superior e a
@@ -59,7 +58,7 @@ Cada réplica percorre o ciclo de vida a seguir, sendo faturada do lançamento a
 término:
 \begin{enumerate}
   \item \textbf{inicialização}: o contêiner sobe e é registrado no grupo-alvo;
-  \item \textbf{verificação}: só entra no grupo após 5 \emph{health checks} TCP
+  \item \textbf{verificação}: só entra no grupo após 5 \emph{health checks} \acs{TCP}
   bem-sucedidos com intervalo de 30~s~\cite{aws_nlb_healthchecks};
   \item \textbf{ativa}: atende conexões novas;
   \item \textbf{drenagem}: na retração, deixa de receber conexões novas e mantém
@@ -76,8 +75,8 @@ uma quando a média cai abaixo de 25.
 
 \subsection{Evolução do desenho experimental}
 
-Os dois cenários finais resultam de cerca de 300 rodadas executadas ao longo do
-desenvolvimento, das quais 74 compõem os resultados. As primeiras campanhas,
+Os dois cenários finais resultam de mais de 300 rodadas executadas ao longo do
+desenvolvimento, das quais refinamos processos e configurações que se tornaram as 74 que compõem estes resultados. As primeiras rodadas,
 com poucos clientes legítimos, deixavam o atacante responsável pela maior parte
 do tráfego e revelaram defeitos no testbed: captura interrompida quando uma
 réplica saía, autoescalador drenando a única réplica ativa, pulsos de ataque
@@ -87,22 +86,20 @@ utilização, com 49 clientes, que tinha três limitações: cada configuração
 do detector foi calibrado com os mesmos dados do treino, e o sobrecusto foi
 calculado em relação a uma réplica ligada o tempo todo, e não a uma rodada sem
 ataque. Corrigidos esses pontos,
-adotamos o protocolo descrito nesta seção. Uma varredura do intervalo entre
-envios do atacante mostrou que esse fator é irrelevante, pois o
-\texttt{mod\_reqtimeout} derruba as conexões lentas em cerca de 20~s, e
-deslocou o eixo de furtividade para o número de conexões, o que levou aos
+adotamos o protocolo descrito nesta seção. Além disso, verificamos que o intervalo entre os pulsos de ataque é irrelevante após certo ponto, pois o
+\texttt{mod\_reqtimeout} derruba as conexões lentas em cerca de 20~s e
+deslocou o eixo de furtividade para o número de conexões, ao invés do intervalo entre os pulsos de ataque, o que levou aos
 cenários A e C.
 
 \subsection{Cenários}
 
 Comparamos dois cenários que diferem na folga entre a carga legítima e o
-gatilho de expansão. No cenário~A, a réplica usa o Apache padrão da imagem
+gatilho de provisionamento de novas réplicas. No cenário~A, a réplica usa o Apache padrão da imagem
 (\emph{mpm\_event} com 150 \emph{workers}); o ponto de saturação medido é de 100
-conexões e os limiares, de 75 e 25 conexões por réplica. No cenário~C, o Apache
-é limitado a 7 \emph{workers} por réplica, o que corresponde a uma instância
+conexões e os limiares, de 75 para instanciar uma nova réplica e 25 conexões para desescalar. No cenário~C, reduzimos a escala e limitamos o Apache a 7 \emph{workers} por réplica, o que corresponde a uma instância
 menor, já que o \texttt{MaxRequestWorkers} é dimensionado pela
-memória~\cite{apache_perftuning}; o ponto de saturação cai para 18 conexões e os limiares,
-para 14 e 4. O cenário~C é um modelo em escala do regime em que o
+memória~\cite{apache_perftuning}. Foi necessário devido a limitações de hardware disponível para emular cenários complexos com centenas de clientes. Nesse cenário, o ponto de saturação cai para 18 conexões e os limiares,
+para 14 e 4, respectivamente. Conforme dito, o cenário~C é um modelo em escala do regime em que o
 \emph{target tracking} opera, com a carga perto do valor-alvo
 (\Sec{res-capacidade}).
 
@@ -117,42 +114,41 @@ C ={}& \sum_k p_{vm}\,R_{fat}(t_k)\,\Delta t \\
 \end{split}
 \label{eq:custo}
 \end{equation}
-em que $\Delta t = 5$~s é o intervalo de amostragem. A equação não é um
-modelo próprio: ela aplica ao consumo medido as regras de cobrança publicadas
+em que $\Delta t = 5$~s é o intervalo de amostragem. Reforçamos que a equação não é um
+modelo próprio: ela aplica, ao consumo medido, as regras de cobrança publicadas
 pelo provedor, e cada parcela corresponde a uma linha da fatura. A primeira é o
-custo das máquinas: $R_{fat}$ conta toda réplica viva (em inicialização, ativa
+custo das máquinas: $R_{fat}$ soma toda réplica faturada (em inicialização, ativa
 ou em drenagem), cobrada por segundo, do lançamento ao término, com mínimo de
-60~s~\cite{aws_ec2_persecond}. Uma réplica que vive menos que esse mínimo é
-cobrada pelos 60~s inteiros, o que distingue economicamente um Yo-Yo de um
+60~s~\cite{aws_ec2_persecond}. Caso a réplica fique ativa por menos tempo que esse mínimo, ela será cobrada pelos 60~s inteiros, o que distingue economicamente um Yo-Yo de um
 ataque sustentado. A segunda é o custo do balanceador, cobrado em unidades de
 capacidade: a cada intervalo, medem-se as conexões ativas ($C_{at}$), as
-conexões novas por segundo ($R_{nov}$) e o volume processado por hora ($G_h$);
-cada uma é dividida pela capacidade de uma unidade ($d$), e cobra-se apenas a
+novas conexões por segundo ($R_{nov}$) e o volume processado por hora ($G_h$);
+cada parâmetro é dividido pela capacidade de uma unidade ($d$), e cobra-se apenas a
 maior~\cite{aws_elb_pricing}. A terceira é o tráfego de saída $B_{sai}$, os
-bytes enviados aos clientes; a entrada não é cobrada~\cite{aws_ec2_pricing}. O perfil de
-referência é o da \ac{AWS} (região us-east-1): EC2 t3.medium a US\$~0,0416/h~\cite{aws_ec2_pricing}, NLB a
+bytes enviados aos clientes; conforme a documentação, a entrada não é cobrada~\cite{aws_ec2_pricing}. O perfil de
+referência é o da \ac{AWS} (região us-east-1): \acs{EC2} t3.medium a US\$~0,0416/h~\cite{aws_ec2_pricing}, \acs{NLB} a
 US\$~0,006 por \ac{NLCU}-hora (1~\acs{NLCU} = 100.000 conexões ativas, 800 conexões
 novas/s ou 1~GB processado/h)~\cite{aws_elb_pricing} e US\$~0,09/GB de saída (primeira faixa de
 transferência para a internet)~\cite{aws_ec2_pricing}.
 Para a análise de sensibilidade, o mesmo consumo é reprecificado com o
-perfil AWS com \ac{ALB}, o outro balanceador da AWS, que opera na camada de
-aplicação e lê cada requisição HTTP (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
+perfil \acs{AWS} com \ac{ALB}, o outro balanceador da \acs{AWS}, que opera na camada de
+aplicação e lê cada requisição \acs{HTTP} (US\$~0,008 por \ac{LCU}-hora; 1~\acs{LCU} = 3.000 conexões
 ativas, 25 conexões novas/s ou 1~GB/h) e com o do \ac{GCP} (e2-medium a
 US\$~0,0335/h, US\$~0,008/GiB ($2^{30}$ bytes) processado no balanceador e US\$~0,12/GB de
 saída). A cobrança fixa
 por hora do balanceador é omitida, pois é igual com e sem ataque e se cancela
-no sobrecusto. \pend{conferir os preços (em especial os do GCP) contra as
+no sobrecusto. \pend{conferir os preços (em especial os do \acs{GCP}) contra as
 calculadoras públicas.}
 
 \subsection{Tráfego legítimo}
 
-O tráfego legítimo combina dois tipos de cliente. Os clientes HTTP vêm de um
-gerador inspirado no SURGE~\cite{barford1998surge}, de forma simplificada: cada
+O tráfego legítimo combina dois tipos de cliente. Os clientes \acs{HTTP} vêm de um
+gerador inspirado no SURGE (Scalable URL Reference Generator)~\cite{barford1998surge}, de forma simplificada funciona assim: cada
 cliente faz sessões sobre uma conexão \emph{keep-alive}, com \emph{think times}
 lognormais de cauda pesada entre páginas, tamanhos de objeto sorteados com
-pesos de Zipf e uma fração de requisições POST. O SURGE fornece a estrutura,
-mas não os parâmetros: os perfis e a faixa dos \emph{think times} seguem os
-comportamentos do LST~2.0. Há três perfis: navegação, e-mail e misto, que a
+pesos de Zipf e uma fração de requisições POST. Por \emph{design}, o SURGE fornece a estrutura,
+mas não os parâmetros. Os perfis e a faixa dos \emph{think times} seguem os
+comportamentos do \acs{LST}~2.0. Há quatro perfis: navegação, e-mail, impressão e misto, sendo que o misto a
 cada sessão sorteia navegação, e-mail ou impressão. Os \emph{think times}
 ficam entre 1 e 40~s, com medianas de 6~s na navegação, 20~s no e-mail e
 25~s na impressão. O cliente de \emph{streaming} usa o pyDash~\cite{pydash} contra
@@ -166,20 +162,19 @@ de e-mail e 1 pyDash).
 
 \subsection{Ataque}
 
-O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest} contra o \ac{VIP},
+O ataque usa o \texttt{slowhttptest}~\cite{slowhttptest}, uma ferramenta validada e padrão do sistema Kali Linux, contra o \ac{VIP} (\emph{Virtual IP}),
 na variante Slowloris, com abertura de 50 conexões/s e envio de
 dados a cada 3~s. Há 2 atacantes, cada um com o mesmo número de conexões
-simultâneas; a intensidade reportada é o total das duas origens, varrida numa
-grade que inclui a região próxima ao limiar de expansão.
-No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo: com as
+simultâneas, sendo o total das duas origens a intensidade reportada aqui nesse estudo.
+No modo Yo-Yo, a duração dos pulsos respeita o ciclo de vida do grupo de réplicas: com as
 regras acima, levar o grupo de 1 a 3 réplicas exige ao menos 690~s de ataque e
-trazê-lo de volta exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
-de 720~s ligados e 1.620~s desligados. Pulsos mais curtos tornam-se um ataque
-sustentado, pois o grupo nunca chega a retrair: a retração exige 15~min
+trazê-lo de volta para um nível abaixo, exige ao menos 1.560~s sem ataque, de modo que usamos pulsos
+de 720~s ligados e 1.620~s desligados. Logo, com pulsos mais curtos torna-se um ataque
+sustentado, pois o grupo nunca chega a desescalar uma réplica: a retração exige 15~minutos
 abaixo do limiar inferior, respeita o \emph{cooldown} e ainda mantém a réplica
-em drenagem durante o \emph{deregistration delay}. O atacante registra o horário
+em drenagem durante o \emph{deregistration delay}. Outro ponto, o atacante registra o horário
 real de cada pulso, usado para separar as fases nas métricas. Nas rodadas de
-15~min deste trabalho cabe um único pulso; o grupo não chega a retrair, e cada
+15~minutos deste trabalho, cabe apenas um único pulso, ou seja, o grupo não chega a retrair. E cada
 rodada equivale, para o autoescalador e para o detector, a um ataque
 sustentado de 720~s. A comparação econômica entre o Yo-Yo e o ataque sustentado
 ao longo de vários ciclos (rodadas de pelo menos 80~min) fica como trabalho
@@ -187,8 +182,8 @@ futuro.
 
 \subsection{Rotulagem}
 
-O rótulo é atribuído pela faixa de endereço \ac{IP} e verifica as duas extremidades do fluxo,
-pois uma conexão lenta cortada na rotação do arquivo de captura (\emph{pcap}, de \emph{packet capture}) perde o
+Fizemos a rotulagem atribuindo pela faixa de endereço \acs{IP} e realizamos a verificação das duas extremidades do fluxo,
+pois uma conexão lenta cortada na rotação do arquivo de captura (\emph{pcap's}, de \emph{packet capture}) perde o
 segmento SYN (\emph{synchronize}), que abre a conexão \acs{TCP}, e o
 CICFlowMeter pode inverter origem e destino. Fragmentos da mesma conexão são
 consolidados num registro por conexão, e fluxos com duração negativa, artefato
@@ -237,14 +232,14 @@ rodadas legítimas, uma por \emph{seed}: o modelo é ajustado com duas delas e
 pontua a terceira, e o processo se repete até que cada rodada tenha ficado de
 fora uma vez. O limiar é o percentil 99 dos escores obtidos assim. Para avaliar
 as rodadas de ataque, o modelo é ajustado com as 3 rodadas legítimas e usa esse
-limiar. O D3 não tem modelo a ajustar, e seu limiar é o percentil 99 das
+limiar. O D3 não tem modelo para ser ajustado, e seu limiar é o percentil 99 das
 janelas legítimas.
 
 \textbf{Métricas de detecção.} Todos os detectores operam no mesmo ponto, com
 \ac{FPR} de 1\% por janela (D2 e D3) ou por conexão (D1). Reportamos a
 \ac{AUC}, a taxa de detecção nesse ponto, a fração de rodadas em que ao menos
 uma janela do pulso dispara e o tempo até o primeiro alarme. O
-\texttt{slowhttptest} também envia, a partir do IP do atacante, requisições
+\texttt{slowhttptest} também envia, a partir do \acs{IP} do atacante, requisições
 completas e rápidas para verificar se o servidor ainda responde (cerca de 460
 por rodada). Elas não fazem parte do ataque lento e um atacante real as
 dispensaria, mas recebem o rótulo de ataque e facilitam a detecção por janela.
@@ -256,9 +251,8 @@ cada rodada de ataque é comparada com a rodada legítima de mesma \emph{seed}.
 Reportamos a mediana e a amplitude (mínimo e máximo) entre as \emph{seeds}; com
 3 repetições, um intervalo de confiança por \emph{bootstrap} não seria
 confiável. Cada rodada grava um manifesto com o \emph{hash} do commit, a
-\emph{seed} e a configuração efetiva, e rodadas com alterações locais não
-versionadas ou captura incompleta são refeitas. As métricas descartam os
-primeiros 15~s e os últimos 60~s de cada rodada.
+\emph{seed} e a configuração efetiva. As métricas descartam os
+primeiros 15~s e os últimos 60~s de cada rodada para evitar possíveis contaminações de \emph{start} e \emph{stop} do ambiente.
 
 \subsection{Métricas econômicas e de dano}
 
@@ -280,10 +274,10 @@ primeiros 15~s e os últimos 60~s de cada rodada.
   multiplicado pela duração do pulso. O resultado é dado em US\$ por mil
   conexões-hora; quanto maior, menos esforço o atacante gasta para causar cada
   dólar de prejuízo. A ideia vem da potência dos ataques
-  RoQ~\cite{guirguis2004roq}, a razão entre o dano causado e o custo do
+  \acs{RoQ}~\cite{guirguis2004roq}, a razão entre o dano causado e o custo do
   atacante.
   \item \textbf{Dano ao usuário}: mede o que o usuário legítimo sente durante o
-  pulso, com duas métricas dos clientes HTTP. A primeira é a taxa de sucesso,
+  pulso, com duas métricas dos clientes \acs{HTTP}. A primeira é a taxa de sucesso,
   a fração de requisições respondidas com código de status 2xx ou 3xx. A
   segunda é o p95 da latência: 95\% das requisições são respondidas em
   até esse tempo, e só 5\% demoram mais. Diferente da média, o p95 mostra o

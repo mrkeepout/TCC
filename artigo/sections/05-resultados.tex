@@ -25,7 +25,7 @@ escale, e o custo extra para a vítima é praticamente nulo.
 Uma folga tão grande, porém, não é realista. Ela só existe porque o grupo
 nunca tem menos de uma réplica, e essa réplica fica quase ociosa. Na prática,
 os autoescaladores mantêm a carga perto do gatilho: o \emph{target tracking}
-da AWS ajusta a capacidade para que a métrica fique próxima do valor-alvo,
+da \acs{AWS} ajusta a capacidade para que a métrica fique próxima do valor-alvo,
 sem ultrapassá-lo~\cite{aws_target_tracking}, e o \ac{HPA} do Kubernetes
 calcula o número de réplicas pela razão entre a métrica atual e a
 desejada~\cite{k8s_hpa}. Com tão pouca carga, um operador real escolheria uma
@@ -69,7 +69,7 @@ detectados, qualquer que fosse o intervalo. Por isso, a intensidade do ataque
 \begin{table}[t]
 \centering
 \caption{Sobrecusto e dano por nível de ataque (mediana de 3 \emph{seeds};
-amplitude entre colchetes). Sucesso e p95 são dos clientes HTTP legítimos
+amplitude entre colchetes). Sucesso e p95 são dos clientes \acs{HTTP} legítimos
 durante o pulso; o p95 inclui as falhas, contadas pelo tempo até o
 tempo-limite de 5~s do cliente, e por isso satura perto de 5.000~ms quando mais
 de 5\% das requisições falham.}
@@ -105,7 +105,7 @@ No cenário~C, como a carga legítima já ocupa a maior parte do gatilho, 8
 conexões de ataque bastam para expandir o grupo (\Fig{fronteira}a), com
 \ac{NCO} de $+6{,}5\%$. É o único nível em que o ataque é \ac{EDoS} no sentido
 estrito. A partir de 12 conexões o \ac{NCO} fica negativo: a \Fig{decomposicao}
-mostra que o custo de VM continua a subir com as réplicas extras, mas os
+mostra que o custo de \acs{VM} continua a subir com as réplicas extras, mas os
 clientes legítimos deixam de ser atendidos, os bytes enviados caem até 83\% e a
 banda de saída, que domina a fatura, despenca. O ataque passa a ser uma negação
 de serviço convencional: derruba o serviço e reduz a conta da vítima.
@@ -130,17 +130,17 @@ custo novo. No cenário~C, as 8 conexões do único nível lucrativo rendem
 US\$~2,38 por mil conexões-hora, quase 6 vezes o melhor resultado de A. Acima
 de 8 conexões, o \ac{EAF} fica negativo, pois a fatura cai.
 
-Para verificar se esses resultados dependem dos preços da AWS, recalculamos o
+Para verificar se esses resultados dependem dos preços da \acs{AWS}, recalculamos o
 custo de cada rodada com outros dois perfis de cobrança: o consumo é o mesmo,
 só mudam os preços. Trocar o balanceador de camada de transporte (\acs{NLB}) pelo de
 camada de aplicação (\acs{ALB}) altera o \ac{NCO} em menos de 0,5
 ponto percentual, pois mesmo centenas de conexões Slowloris ficam muito abaixo
-das 3.000 conexões ativas que uma \acs{LCU} comporta. No GCP, o \ac{NCO} cai
+das 3.000 conexões ativas que uma \acs{LCU} comporta. No \acs{GCP}, o \ac{NCO} cai
 cerca de um terço. Com 100 conexões em A, fica em 9,6\%, contra 14,6\% na
-AWS; com 400, em 15,8\%, contra 23,4\%; e com 8 conexões em C, em 3,0\%,
-contra 6,4\%. Os valores da AWS aqui foram recalculados pelo mesmo método e
+\acs{AWS}; com 400, em 15,8\%, contra 23,4\%; e com 8 conexões em C, em 3,0\%,
+contra 6,4\%. Os valores da \acs{AWS} aqui foram recalculados pelo mesmo método e
 por isso diferem um pouco dos da \Tab{custo}. A diferença vem dos preços: no
-GCP, a máquina é mais barata e a banda de saída é mais cara. Como o ataque
+\acs{GCP}, a máquina é mais barata e a banda de saída é mais cara. Como o ataque
 aumenta o gasto com máquinas, mas não com banda, a parte da conta que ele
 infla pesa menos; a banda passa de 77--79\% para 83--84\% da conta legítima.
 Em todos os perfis, a forma dos resultados se mantém: o ataque só gera custo
