@@ -123,6 +123,7 @@ PYDASH_ENABLED = True
 CLIENT_BW_MBIT = 120
 EXPERIMENT_DURATION = $DUR
 PY
+    [ -n "${MAX_REPLICAS:-}" ] && echo "MAX_REPLICAS = $MAX_REPLICAS"
     cenario; } > "$OVR"
 }
 
