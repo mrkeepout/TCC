@@ -101,6 +101,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--rodadas', required=True)
     ap.add_argument('--prefixo', default='mimetico-c')
+    ap.add_argument('--prefixo-ben', default=None,
+                    help='prefixo das benignas (padrao = --prefixo); ex. slowesp-c usa mimetico-c')
     ap.add_argument('--janelas', type=float, nargs='+', default=[10, 30])
     ap.add_argument('--fpr', type=float, default=0.01)
     ap.add_argument('--saida', default='out/mimetico')
@@ -109,7 +111,7 @@ def main(argv=None):
                          'em alarme com os mesmos limiares (D2 separa ataque de crescimento?)')
     a = ap.parse_args(argv)
 
-    ben = sorted(glob.glob(os.path.join(a.rodadas, f'{a.prefixo}-benigna-s*')))
+    ben = sorted(glob.glob(os.path.join(a.rodadas, f'{a.prefixo_ben or a.prefixo}-benigna-s*')))
     ben = [d for d in ben if os.path.isfile(os.path.join(d, 'final_report_conn.csv'))]
     atk = sorted(d for d in glob.glob(os.path.join(a.rodadas, f'{a.prefixo}-m*'))
                  if NAME_RE.search(os.path.basename(d))
